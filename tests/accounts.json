@@ -1,0 +1,68 @@
+{
+ "accounts": [
+  {
+   "id": "claude-ultra",
+   "name": "Ultra",
+   "label": "Claude Ultra",
+   "tool": "claude",
+   "home": ".claude",
+   "private": false,
+   "links": true,
+   "limits": "saved"
+  },
+  {
+   "id": "claude-pro",
+   "name": "Pro",
+   "label": "Claude Pro",
+   "tool": "claude",
+   "home": ".claude-side",
+   "private": false,
+   "links": true,
+   "limits": "saved"
+  },
+  {
+   "id": "claude-work",
+   "name": "Work",
+   "label": "Claude Work",
+   "tool": "claude",
+   "home": ".claude-work",
+   "private": true,
+   "links": false,
+   "limits": "ask"
+  },
+  {
+   "id": "codex",
+   "name": "Codex",
+   "label": "Codex",
+   "tool": "codex",
+   "home": ".codex"
+  },
+  {
+   "id": "muse",
+   "name": "Muse",
+   "label": "Muse Code",
+   "tool": "muse",
+   "home": ".local/share/muse"
+  },
+  {
+   "id": "antigravity",
+   "name": "Gemini",
+   "label": "Gemini",
+   "tool": "antigravity",
+   "home": ".cache/agy-worker"
+  }
+ ],
+ "aliases": {
+  "corner": "Corner",
+  "shop-worktrees": "The shop",
+  "shop-web": "The shop"
+ },
+ "containers": [
+  "Personal Projects"
+ ],
+ "markers": {
+  "iCloud~md~obsidian": "Notes",
+  ".notes-git": "Corner",
+  "/.corner-": "Corner"
+ }
+}

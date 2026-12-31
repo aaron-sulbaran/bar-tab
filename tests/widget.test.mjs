@@ -1,0 +1,268 @@
+// Checks the pure functions of app/widget.html. No browser, no accounts, no network.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+process.env.TZ = "America/Chicago";
+const html = readFileSync(new URL("../app/widget.html", import.meta.url), "utf8");
+const logic = html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
+const { tanks, duration, modelName, sessionLink, view, sky, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail } =
+  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, sky, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail }")();
+
+// The accounts come from the file. These are the made-up ones of the tests.
+const SIX = JSON.parse(readFileSync(new URL("accounts.json", import.meta.url), "utf8")).accounts;
+setAccounts({ accounts: Object.fromEntries(SIX.map(a => [a.id, a])) });
+
+const at = text => Date.parse(text) / 1000;
+const NOW = at("2026-12-26T14:00:00-06:00"); // a Saturday
+const TODAY = at("2026-12-26T15:20:00-06:00"), TUESDAY = at("2026-12-29T14:00:00-06:00");
+const limits = (...windows) => ({ windows: windows.map(([used_pct, resets_at]) => ({ used_pct, resets_at })) });
+
+const tests = {
+  "every script parses and none builds HTML"() {
+    const scripts = [...html.matchAll(/<script(?: id="logic")?>([\s\S]*?)<\/script>/g)].map(match => match[1]);
+    assert.equal(scripts.length, 2);
+    for (const script of scripts) new Function(script);
+    // An SVG names its format with this address. Nothing is loaded from it.
+    const found = html.replaceAll("http://www.w3.org/2000/svg", "").match(/innerHTML|insertAdjacentHTML|https?:/);
+    assert.equal(found?.[0], undefined);
+    execFileSync("python3", [fileURLToPath(new URL("../app/build.py", import.meta.url)), "--check"]);  // the page is made from app/src
+  },
+  "both limits are kept apart, and a passed reset fills its own tank"() {
+    const both = five => ({ windows: [{ window: "5h", used_pct: 98, resets_at: five }, { window: "week", used_pct: 49, resets_at: TUESDAY }] });
+    assert.deepEqual(tanks(both(TODAY), NOW), { five: 2, week: 51, fiveReset: "3:20pm", weekReset: "Tue 2pm" });
+    assert.deepEqual(tanks(both(NOW - 1), NOW), { five: 100, week: 51, fiveReset: "", weekReset: "Tue 2pm" });
+    assert.deepEqual(tanks({ windows: [{ window: "week", used_pct: 91, resets_at: TUESDAY }] }, NOW), { five: null, week: 9, fiveReset: "", weekReset: "Tue 2pm" });
+    assert.deepEqual(tanks(undefined, NOW), { five: null, week: null, fiveReset: "", weekReset: "" });
+    // Another day is named, today's weekly reset is still named, midnight and noon read as 12, and seconds round.
+    const five = text => tanks(both(at(text)), NOW).fiveReset;
+    assert.deepEqual(["2026-12-27T01:00:00-06:00", "2026-12-27T00:05:00-06:00", "2026-12-26T16:29:59-06:00"].map(five), ["Sun 1am", "Sun 12:05am", "4:30pm"]);
+    assert.equal(tanks(limits([10, TODAY]), at("2026-12-26T09:00:00-06:00")).weekReset, "");
+    assert.equal(tanks({ windows: [{ window: "week", used_pct: 10, resets_at: at("2026-12-26T12:00:00-06:00") }] }, at("2026-12-26T09:00:00-06:00")).weekReset, "Sat 12pm");
+    assert.equal(tanks({ windows: [{ window: "5h", used_pct: 10 }] }, NOW).fiveReset, "");
+  },
+  "durations"() {
+    assert.deepEqual([5, 720, 3599, 3900, 90000].map(ago => duration(NOW - ago, NOW)), ["1m", "12m", "59m", "1h 05m", "25h 00m"]);
+    assert.equal(duration(null, NOW), "");
+  },
+  "model names"() {
+    assert.deepEqual(["claude-opus-5-6", "claude-fable-5-2", "claude-haiku-5-5-20261001", "gpt-x", null].map(modelName),
+                     ["Opus 5.6", "Fable 5.2", "Haiku 5.5", "gpt-x", ""]);
+  },
+  "only a clean session id becomes a link"() {
+    assert.equal(sessionLink("local_ab-12"), "claude://claude.ai/epitaxy/local_ab-12");
+    for (const bad of [null, "ab", "local_", "local_ab/../x", "local_ab\n", "xlocal_ab"]) assert.equal(sessionLink(bad), null);
+  },
+  "the list names every working session, and counts the idle ones"() {
+    const session = (n, state = "working") => ({ id: "i" + n, account: "claude-ultra", name: "s" + n, model: "claude-opus-5-6", state, since: NOW - 720 });
+    const show = count => view({ generated_at: NOW, accounts: {}, running: [...Array(count).keys()].map(n => session(n)).concat(session(9, "waiting")) }, NOW);
+    assert.deepEqual(show(1).rows, [{ name: "s0", account: "Ultra", of: "claude-ultra", model: "Opus 5.6", time: "12m", id: "i0", link: null }]);
+    assert.deepEqual([show(6).working, show(6).rows.length, show(6).idle, show(6).late], [6, 6, 1, ""]);
+    assert.deepEqual(show(6).resting, [{ name: "s9", account: "Ultra", of: "claude-ultra", model: "Opus 5.6", time: "12m", id: "i9", link: null }]);
+  },
+  "the example file, then the same file gone old"() {
+    const data = JSON.parse(readFileSync(new URL("../docs/usage-example.json", import.meta.url), "utf8"));
+    const shown = view(data, data.generated_at + 300);
+    assert.deepEqual(shown.accounts.map(a => [a.name, a.week, a.busy]),
+                     [["Ultra", 9, true], ["Pro", 52, false], ["Work", null, false], ["Codex", 85, false], ["Muse", null, false], ["Gemini", null, false]]);
+    assert.deepEqual([shown.idle, shown.late], [1, ""]);
+    assert.equal(view(data, data.generated_at + 720).late, "updated 12m ago");
+  },
+  "stale is passed on, and a wrong shape throws"() {
+    const data = { generated_at: NOW, running: [], accounts: { codex: { limits: { status: "stale", ...limits([15, TUESDAY]) } } } };
+    assert.deepEqual(view(data, NOW).accounts.map(a => a.stale), [false, false, false, true, false, false]);
+    for (const bad of [null, {}, { running: [] }, { accounts: {} }]) assert.throws(() => view(bad, NOW));
+  },
+  "news: a refill, a low tank, and a session that stopped"() {
+    const file = (used, running) => ({ generated_at: NOW, running, accounts: { codex: { limits: { windows: [{ window: "week", used_pct: used, resets_at: TUESDAY }] } } } });
+    const job = (state, since = NOW - 600) => ({ id: "a", name: "Website redesign", state, since });
+    const say = (a, b) => news(a, b, NOW);
+    assert.deepEqual(say(file(80, []), file(0, [])), ["Codex's week refilled"]);
+    assert.deepEqual(say(file(84, []), file(88, [])), ["Codex: 12% of its week left"]);
+    assert.deepEqual(say(file(88, []), file(89, [])), []);
+    assert.deepEqual(say(file(0, [job("working")]), file(0, [job("waiting")])), ["Your turn: Website redesign"]);
+    assert.deepEqual(say(file(0, [job("working")]), file(0, [])), ["Done: Website redesign"]);
+    assert.deepEqual(say(file(0, [job("working")]), file(0, [job("working")])), []);
+    assert.deepEqual(say(file(0, [job("working", NOW - 60)]), file(0, [])), []);
+  },
+  "notes: only what is worth an interruption"() {
+    const file = (week, five, ...running) => ({ generated_at: NOW, running, accounts: { "claude-pro": { limits: { windows: [
+      { window: "week", used_pct: 100 - week, resets_at: TUESDAY }, { window: "5h", used_pct: 100 - five, resets_at: TODAY }] } } } });
+    const job = (state, minutes) => ({ id: "a", name: "Website redesign", state, since: NOW - minutes * 60 });
+    const say = (a, b) => notes(a, b, NOW);
+    assert.deepEqual(say(file(60, 60), file(48, 60)), []);
+    assert.deepEqual(say(file(26, 60), file(25, 60)), ["Pro: 25% of its week left"]);
+    assert.deepEqual(say(file(25, 60), file(24, 60)), []);
+    assert.deepEqual(say(file(60, 30), file(60, 8)), ["Pro: 8% of its 5 hours left"]);
+    assert.deepEqual(say(file(60, 20), file(60, 100)), ["Pro's 5 hours refilled"]);
+    assert.deepEqual(say(file(60, 70), file(60, 100)), []);
+    assert.deepEqual(say(file(60, 60, job("working", 5)), file(60, 60, job("waiting", 5))), ["Your turn: Website redesign"]);
+    assert.deepEqual(say(file(60, 60, job("working", 4)), file(60, 60, job("waiting", 4))), []);
+    assert.deepEqual(say(file(60, 60, job("working", 10)), file(60, 60)), ["Done: Website redesign"]);
+    assert.deepEqual(say(file(60, 60, job("working", 9)), file(60, 60)), []);
+  },
+  "moves: who started a session and who wrote"() {
+    const file = (at, hours, ...ids) => ({ generated_at: at, running: ids.map(id => ({ id, account: "codex", state: "working" })), accounts: { codex: { hours } } });
+    const codex = (a, b) => moves(a, b)[3], hour = Math.floor(NOW / 3600) * 3600;
+    assert.deepEqual(codex(file(hour, [1, 5]), file(hour + 60, [1, 5], "a")), { started: true, wrote: false });
+    assert.deepEqual(codex(file(hour, [1, 5], "a"), file(hour + 60, [1, 9], "a")), { started: false, wrote: true });
+    assert.deepEqual(codex(file(hour - 60, [1, 5]), file(hour, [5, 0])), { started: false, wrote: false }); // a new hour alone is no writing
+    assert.deepEqual(codex(file(hour - 60, [1, 5]), file(hour, [5, 2])), { started: false, wrote: true });
+    assert.equal(codex(file(hour, undefined), file(hour + 60, [3])).wrote, true);
+  },
+  "messages split into boards that fit, or scroll"() {
+    assert.deepEqual(pages("Codex is back"), ["Codex is", "back"]);
+    assert.deepEqual(pages("Your turn: Website redesign"), ["Your turn:", "Website", "redesign"]);
+    assert.equal(pages("Done: internationalization"), null);
+  },
+  "the receipt names the day and the time"() {
+    assert.deepEqual(["2026-12-30T01:12:00-06:00", "2026-12-26T12:00:59-06:00", "2026-12-27T00:05:00-06:00"].map(text => clock(at(text))),
+                     ["12/30/26 1:12 AM", "12/26/26 12:00 PM", "12/27/26 12:05 AM"]);
+  },
+  "the strip: sixty hours, the newest on the right, and any writing shows"() {
+    const hours = Array.from({ length: 65 }, (_, i) => i < 5 ? 9e9 : 0);  // older than the strip, so it must not set the scale
+    hours[5] = 1; hours[40] = 5000; hours[64] = 10000;
+    const heights = bars(hours);
+    assert.equal(heights.length, 60);
+    assert.deepEqual([heights[0], heights[35], heights[59], heights[58]], [1, 5, 10, 0]);
+    assert.deepEqual(bars([4, 8]).slice(-3), [0, 5, 10]);
+    for (const none of [undefined, [], Array(65).fill(0)]) assert.deepEqual(bars(none), Array(60).fill(0));
+  },
+  "every account together, hour by hour, lined up on the newest"() {
+    const hours = { codex: { hours: [1, 2, 3] }, "claude-pro": { hours: [10, 20] }, muse: {}, "not-shown": { hours: [500] } };
+    assert.deepEqual(together({ accounts: hours }).slice(-3), [1, 12, 23]);
+    assert.deepEqual(together({ accounts: {} }), []);
+  },
+  "preferences: anything wrong falls back, anything unknown is dropped"() {
+    for (const bad of [null, "", "{", "[]", "7", '{"show":5,"accounts":[],"messages":null,"paper":"cream","bars":7}']) {
+      setPrefs(bad);
+      assert.deepEqual([current().paper, current().bars, current().accounts.muse.name, amount(current().show)], ["white", "auto", "Muse", "regular"]);
+    }
+    setPrefs(JSON.stringify({ paper: "pink", nonsense: 1, show: { total: false }, accounts: { codex: { name: "  " }, muse: { name: "x".repeat(99) } } }));
+    assert.deepEqual([current().paper, current().nonsense, current().show.total, current().show.five, amount(current().show)], ["pink", undefined, false, true, ""]);
+    assert.deepEqual([current().accounts.codex.name, current().accounts.muse.name.length], ["Codex", 14]);
+    setPrefs(null);
+  },
+  "a hidden account leaves the bars, the list, the total and the messages"() {
+    const file = (used, state) => ({ generated_at: NOW, running: [{ id: "a", account: "codex", name: "Second look", state, since: NOW - 900 }],
+      accounts: { codex: { hours: [5], limits: limits() , usage: { "7d": { output: 10, api_cost_usd: 2 } } }, muse: { hours: [7], usage: { "7d": { output: 1, api_cost_usd: 1 } } } } });
+    assert.deepEqual([view(file(0, "working"), NOW).working, total(file(0), "7d"), together(file(0))], [1, { written: 11, cost: 3 }, [12]]);
+    setPrefs('{"accounts":{"codex":{"show":false},"muse":{"name":"Blue"}}}');
+    const shown = view(file(0, "working"), NOW);
+    assert.deepEqual(shown.accounts.map(a => a.name), ["Ultra", "Pro", "Work", "Blue", "Gemini"]);
+    assert.deepEqual([shown.working, shown.rows, total(file(0), "7d"), total(file(0), "24h").written, together(file(0))], [0, [], { written: 1, cost: 1 }, 7, [7]]);
+    assert.deepEqual([news(file(0, "working"), file(0, "waiting"), NOW), notes(file(0, "working"), file(0, "waiting"), NOW)], [[], []]);
+    setPrefs(null);
+  },
+  "messages take my words, and can be switched off one by one"() {
+    const file = used => ({ generated_at: NOW, running: [], accounts: { codex: { limits: { windows: [{ window: "week", used_pct: used, resets_at: TUESDAY }] } } } });
+    setPrefs('{"messages":{"low":{"text":"{name} is thirsty, {left} {odd}"},"back":{"on":false}}}');
+    assert.deepEqual([news(file(80), file(90), NOW), news(file(80), file(0), NOW), notes(file(80), file(0), NOW)], [["Codex is thirsty, 10 {odd}"], [], []]);
+    setPrefs(null);
+  },
+  "past six accounts the bars lie down whatever was chosen"() {
+    assert.deepEqual([lies("auto", 6), lies("auto", 7), lies("upright", 6), lies("upright", 9), lies("lying", 1)], [false, true, false, true, true]);
+    assert.deepEqual([lies("auto", 6, 7), lies("auto", 6, 12), lies("auto", 3, 12), lies("upright", 6, 12)], [false, true, false, false]);  // long names need the room too
+  },
+  "a receipt: who is on it, what it adds up to, and work stays off"() {
+    const one = (written, sessions, bars, models) => ({ written, tokens: 0, api_cost_usd: written / 100, unpriced_tokens: 0, sessions, models, projects: { secret: written }, bars });
+    const monday = at("2026-12-21T00:00:00-06:00"), data = { recaps: {
+      last_week: { from: monday, to: monday + 7 * 86400, accounts: { codex: one(100, 2, [0, 100, 0, 0, 0, 0, 0], { "gpt-x": 100 }),
+        "claude-ultra": one(300, 3, [0, 0, 300, 0, 0, 0, 0], { "claude-opus-5-6": 200, "claude-opus-5-6-20261001": 100 }), "claude-work": one(9000, 9, [9000, 0, 0, 0, 0, 0, 0], { hidden: 9000 }) } },
+      yesterday: { from: at("2026-12-29T00:00:00-06:00"), to: at("2026-12-30T00:00:00-06:00"), accounts: {} } } };
+    const r = receipt(data, "last_week");
+    assert.deepEqual([r.title, r.dates, r.written, r.sessions, r.cost, r.busiest, r.active, r.day], ["Last week", "12/21/26 to 12/27/26", 400, 5, 4, "Wednesday", 2, false]);
+    assert.deepEqual(r.lines, [{ id: "claude-ultra", count: 3, name: "Claude Ultra", written: 300 }, { id: "codex", count: 2, name: "Codex", written: 100 }]);
+    assert.deepEqual(r.models, [{ name: "Opus 5.6", share: 75 }, { name: "gpt-x", share: 25 }]);
+    assert.ok(!/secret|hidden|Work|9000/.test(JSON.stringify(r)), "nothing of work, and no project name");
+    assert.equal(receipt(data, "last_week", "codex").written, 100);
+    const own = receipt(data, "last_week", "claude-work");  // a click on its bar does not get it printed either
+    assert.deepEqual([own.written, own.lines, own.off, receipt(data, "last_week", "codex").off], [0, [], true, false]);
+    assert.deepEqual([receipt(data, "yesterday").written, receipt(data, "yesterday").dates, receipt(data, "yesterday").busiest], [0, "Tuesday 12/29/26", ""]);
+    assert.deepEqual([receipt(data, "month"), receipt({}, "today"), receipt(null, "today")], [null, null, null]);
+    setPrefs('{"accounts":{"claude-work":{"receipt":true},"claude-ultra":{"show":false}}}');
+    assert.equal(receipt(data, "last_week").written, 9100);
+    setPrefs(null);
+  },
+  "the barcode is Code 39: nine marks and a gap for each sign, three of them wide"() {
+    const code = barcode("1230");
+    assert.equal(code.length, 6 * 10);
+    for (let i = 0; i < code.length; i += 10) assert.deepEqual([code.slice(i, i + 9).filter(size => size > 1).length, code[i + 9]], [3, 1]);
+  },
+  "a receipt can count everything that was read and written"() {
+    const own = { written: 100, tokens: 40000, api_cost_usd: 1, sessions: 2, models: { a: 90, b: 10 }, bars: [0, 100], models_all: { a: 10000, b: 30000 }, bars_all: [39000, 1000], projects: {} };
+    const data = { recaps: { last_week: { from: NOW, to: NOW + 7 * 86400, accounts: { codex: own } } } };
+    setPrefs('{"slip":{"count":"all"}}');
+    const r = receipt(data, "last_week");
+    assert.deepEqual([r.written, r.lines[0].written, r.models, r.bars, r.all], [40000, 40000, [{ name: "b", share: 75 }, { name: "a", share: 25 }], [39000, 1000], true]);
+    delete own.models_all; delete own.bars_all;  // a file from before
+    assert.deepEqual([receipt(data, "last_week").bars, receipt(data, "last_week").models[0]], [[0, 100], { name: "a", share: 90 }]);
+    setPrefs(null);
+    assert.deepEqual([receipt(data, "last_week").written, receipt(data, "last_week").all], [100, false]);
+  },
+  "long numbers, short"() {
+    assert.deepEqual([0, 7, 999, 1000, 20970, 999400, 999600, 6474791, 159768520, 40776354396, 2e12].map(n => short(n)),
+                     ["0", "7", "999", "1K", "21K", "999K", "1M", "6.5M", "159.8M", "40.8B", "2T"]);
+    assert.deepEqual([12, 20970, 159768520, 40776354396].map(n => short(n, true)), ["12", "21 thousand", "159.8 million", "40.8 billion"]);
+  },
+  "pace: ahead of even use or behind it, and when it runs out"() {
+    const week = (used, days) => ({ windows: [{ window: "week", used_pct: used, resets_at: NOW + days * 86400 }] });
+    assert.deepEqual(pace(week(20, 3.5), NOW), { ahead: 30, out: null });
+    assert.deepEqual(pace(week(80, 3.5), NOW), { ahead: -30, out: NOW + Math.round(20 / (80 / 3.5) * 86400) });
+    assert.deepEqual(pace(week(100, 3.5), NOW), { ahead: -50, out: NOW });
+    assert.equal(pace(week(9, 6.9), NOW).out, null);  // the first hours of a week say nothing yet
+    assert.deepEqual([pace(undefined, NOW), pace({ windows: [{ window: "week", used_pct: 5, resets_at: null }] }, NOW)], [null, null]);
+  },
+  "a new account, or another order, makes no false notes"() {
+    const week = used => ({ limits: { windows: [{ window: "week", used_pct: used, resets_at: NOW + 86400 }] } });
+    const one = { running: [], accounts: { a: { name: "A", ...week(90) } } }, two = { running: [], accounts: { b: { name: "B", ...week(5) }, a: { name: "A", ...week(90) } } };
+    const said = notes(one, two, NOW).concat(notes(two, one, NOW)); setAccounts({ accounts: Object.fromEntries(SIX.map(a => [a.id, a])) });
+    assert.deepEqual(said, []);
+  },
+  "how long until"() {
+    assert.deepEqual([30, 3599, 5 * 3600 + 1200, 86400, 86400 + 13 * 3600].map(s => until(NOW + s, NOW)), ["1m", "59m", "5h 20m", "1d", "1d 13h"]);
+    assert.deepEqual([until(null, NOW), until(NOW - 5, NOW)], ["", ""]);
+  },
+  "an account opened: its projects and models, largest first, and what else it read"() {
+    const use = { tokens: 5000, output: 100, api_cost_usd: 2, projects: { a: { output: 10 }, b: { output: 60 }, c: { output: 0 }, d: { output: 30 } }, models: { "claude-opus-5-6": { output: 100 }, "claude-haiku-5-5": { output: .4 } } };  // under half a percent is not worth a line
+    const data = { accounts: { codex: { usage: { "7d": use } } } };
+    assert.deepEqual(detail(data, "codex", "7d", 2), { projects: [{ name: "b", share: 60, written: 60 }, { name: "d", share: 30, written: 30 }], models: [{ name: "Opus 5.6", share: 100, written: 100 }], all: 5000 });
+    assert.deepEqual([detail(data, "codex", "24h", 2), detail(null, "muse", "24h", 2)], [{ projects: [], models: [], all: 0 }, { projects: [], models: [], all: 0 }]);
+    assert.deepEqual([total(data, "7d", "codex"), total(data, "7d", "muse")], [{ written: 100, cost: 2 }, { written: 0, cost: 0 }]);
+  },
+  "accounts are whatever the file names, and preferences follow them"() {
+    setPrefs('{"accounts":{"side":{"name":"Mine"},"office":{"show":true}}}');
+    setAccounts({ accounts: { side: { name: "Side", label: "Claude Side" }, office: { name: "Office", private: true }, old: { label: "A very long old label" } } });
+    assert.deepEqual(view({ generated_at: NOW, running: [], accounts: {} }, NOW).accounts.map(a => a.name), ["Mine", "Office", "A very long ol"]);
+    assert.deepEqual([current().accounts.side.receipt, current().accounts.office.receipt, current().accounts["claude-ultra"]], [true, false, undefined]);
+    const nobody = view({ generated_at: NOW, running: [], accounts: {} }, NOW);  // a reading without accounts keeps the ones that are known
+    assert.equal(nobody.accounts.length, 3);
+    setPrefs(null);
+    setAccounts({ accounts: Object.fromEntries(SIX.map(a => [a.id, a])) });
+  },
+  "life: a line of three turns"() {
+    const cells = Array(25).fill(0);
+    for (const i of [11, 12, 13]) cells[i] = 1;
+    const next = lifeStep(cells, 5, 5);
+    assert.deepEqual([...next.keys()].filter(i => next[i]), [7, 12, 17]);
+    assert.deepEqual(lifeStep(next, 5, 5), cells);
+  },
+  "letters are ten lights tall, centered, and the longest hour fits"() {
+    const i = letters("I");
+    assert.deepEqual(i[1], [0, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
+    assert.ok(letters("Done: Café 12% 🙂 left").every(column => column.length === 10));
+    assert.ok(letters("12:00 AM").length <= 60);
+  },
+  "the colors of a note follow the clock, wherever the Mac is, and never jump"() {
+    const hour = h => new Date(2026, 11, 31, 0, h * 60).getTime() / 1000;
+    sky(hour(6.8))[0].forEach((value, i) => assert.ok(Math.abs(value - [255, 179, 138][i]) < 1));
+    for (let time = hour(0); time < hour(48); time += 60)
+      sky(time).flat().forEach((value, i) => { assert.ok(value >= 0 && value <= 255); assert.ok(Math.abs(value - sky(time + 60).flat()[i]) < 5); });
+  },
+};
+
+for (const [name, test] of Object.entries(tests)) {
+  test();
+  console.log("ok  " + name);
+}

@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Film set: receipts on the counter</title>
+<style>body{margin:0;height:100vh;overflow:hidden;background:#f6c945;display:flex;justify-content:center;gap:26px;padding-top:34px;box-sizing:border-box}img{width:216px;display:block;align-self:flex-start;filter:drop-shadow(0 6px 10px #0a122440)}iframe{position:absolute;visibility:hidden;width:460px;height:900px;border:0}
+@media(prefers-color-scheme:dark){body{background:#17191d}}</style><body>
+<script>
+// Every one of them is printed by the app itself.
+const SLIPS = [["week", { paper: "pink" }], ["last_week", { paper: "white", numbers: "short", count: "all" }], ["month", { paper: "blue", chart: false, code: false }], ["today", { paper: "green", name: "@you" }]];
+for (const [period, slip] of SLIPS) {
+  const app = document.createElement("iframe"), shown = document.createElement("img"); document.body.append(shown, app);
+  app.src = "../../app/widget.html?screen=receipts&period=" + period + "&prefs=" + encodeURIComponent(JSON.stringify({ accounts: { antigravity: { show: false, receipt: false } }, slip: { shape: "paper", ...slip } }));
+  app.onload = () => setTimeout(async () => { shown.src = "data:image/png;base64," + await app.contentWindow.eval("picture()"); }, 900);
+}
+</script>

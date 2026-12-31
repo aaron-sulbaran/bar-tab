@@ -1,0 +1,202 @@
+# Writes README.md: python3 media/readme.py. The words are here, so that a film with four versions is one line.
+import os
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REPO = "https://github.com/aaron-sulbaran/bar-tab"
+
+
+def film(name, alt, width="100%"):
+    """One that moves, by day and by night, and stands still for people who asked for less motion."""
+    return f'''<picture>
+  <source media="(prefers-reduced-motion: reduce) and (prefers-color-scheme: dark)" srcset="media/{name}-night-still.png">
+  <source media="(prefers-reduced-motion: reduce)" srcset="media/{name}-day-still.png">
+  <source media="(prefers-color-scheme: dark)" srcset="media/{name}-night.webp">
+  <img src="media/{name}-day.webp" width="{width}" alt="{alt}">
+</picture>'''
+
+
+def still(name, alt, width="100%"):
+    return f'<picture><source media="(prefers-color-scheme: dark)" srcset="media/{name}-night.png"><img src="media/{name}-day.png" width="{width}" alt="{alt}"></picture>'
+
+
+def middle(inside):
+    return f'<p align="center">\n{inside}\n</p>'
+
+
+def button(name, alt, to):
+    return f'<a href="{to}">{still(name, alt, "160")}</a>'
+
+
+page = f'''{middle(film("opener", "Bar Tab. What your AI agents had, and what's left. The words are printed on a receipt that comes out of a slot, one after the other in new colors."))}
+
+{middle(chr(10).join([button("go-get", "Download", "#download"), button("go-see", "What it does", "#what-it-does"), button("go-set", "Set it up", "#set-it-up"), button("go-read", "What it reads", "#what-it-reads")]))}
+
+Bar Tab sits in your Mac's menu bar and shows how much is left on each of your AI agent plans, which agents are working right now, and what the week came to. It works with Claude Code, Codex and Muse Code, and with as many accounts of each as you have.
+
+{middle(film("hero", "The menu bar icon is clicked and the panel drops down with a bar for each account. The mouse points at two of them, then clicks Receipts, and last week's receipt prints.", "560"))}
+
+## Download
+
+{middle(f'<a href="{REPO}/releases/latest/download/Bar-Tab.zip">{still("go-get", "Download Bar Tab", "240")}</a>')}
+
+It's smaller than 1 MB and free. You need a Mac with Apple silicon and macOS 13 or newer.
+
+1. Unzip it and move **Bar Tab** to your Applications folder.
+2. Open it. The first time, your Mac says that Apple couldn't check the app, because I don't have a paid developer account with them. Go to **System Settings**, then **Privacy & Security**, scroll down and press **Open Anyway**. You only do this once.
+3. Choose which agents go on your tab.
+
+<details>
+<summary>I'd rather build it myself</summary>
+
+You need Apple's command line tools, which `xcode-select --install` gets you. An app you built yourself opens without the warning.
+
+```
+git clone {REPO}
+bar-tab/mac/build.sh
+open "bar-tab/mac/build/Bar Tab.app"
+```
+
+</details>
+
+<details>
+<summary>Take it out again</summary>
+
+Right-click the icon, choose **Quit Bar Tab** and move the app to the Trash. What it has counted is in `~/.local/share/agent-usage`, and you can delete that folder too.
+
+</details>
+
+## What it does
+
+<table>
+<tr>
+<th width="33%">Point at it</th>
+<th width="33%">Open it</th>
+<th width="33%">See who's idle</th>
+</tr>
+<tr>
+<td>{film("point", "The mouse moves over the bars, and a small box says when each one refills and if it will last.")}</td>
+<td>{film("open", "An account is clicked. Its pace, projects, models and sessions unfold in the panel, and fold away again.")}</td>
+<td>{film("idle", "The idle count is clicked, and the sessions that are waiting unfold below the ones that are working.")}</td>
+</tr>
+<tr>
+<td valign="top">A bar is what's left of that plan's week. Point at one to see when it refills and if it will last until then.</td>
+<td valign="top">Click an account and the panel is about that one: its pace, its projects, its models and its sessions.</td>
+<td valign="top">A light walks round beside every agent that's working. Click the idle count to see who's waiting, and since when.</td>
+</tr>
+</table>
+
+The icon in the menu bar is the same bars, only small, and one turns red when its week is nearly used up. A checkered bar has plenty left for the week but nothing for the next few hours.
+
+If a session runs in the Claude app, a click on it takes you there. Bar Tab can also tell you when it's your turn, when an agent is done, or when a limit is low or has refilled. You choose which of those you hear about, and you can change the words.
+
+## Receipts
+
+Any day, week or month prints as a receipt.
+
+<table>
+<tr>
+<th width="50%">Click the total</th>
+<th width="50%">Make it yours</th>
+</tr>
+<tr>
+<td valign="top">{film("count", "The total on the receipt is clicked. It goes from the exact number to 51.2 million, then to 10.2 billion read and written, and back.")}</td>
+<td valign="top">{film("edit", "The paper turns pink, the counter behind it green, the numbers short. Then the paper turns dark and the counter coral.")}</td>
+</tr>
+<tr>
+<td valign="top">It goes from the exact number to a short one, and then to everything that was read as well. Click an agent's line for a receipt of its own.</td>
+<td valign="top">Choose the paper, what's behind it, what's printed on it and the shape of the picture, and put your name at the top.</td>
+</tr>
+</table>
+
+{middle(still("receipts", "Four receipts side by side on pink, white, blue and green paper, for this week, last week, this month and today."))}
+
+Then copy it, save it or post it on X. X doesn't take a picture from a link, so Bar Tab copies it and you press Command V. If you let it, it does that for you, but it never presses Post.
+
+### Why one week can be 51 million or 10 billion
+
+Agents read far more than they write. "Written" counts only what an agent wrote. "All" also counts everything it read, and most of that is the same conversation, read again with every step. Both are true, so the receipt always says which one it shows.
+
+The dollars are what the same tokens would have cost at API prices. That isn't what you paid.
+
+## Set it up
+
+{middle(film("setup", "The setup screen lists the agents it found on the Mac. After a click it reads their logs, and a bar of small squares fills up.", "460"))}
+
+Bar Tab looks for your agents by itself, and you choose which ones go on the tab and what they're called. It also finds a second account in a folder of its own, like `~/.claude-side`, and you can point it at any other folder.
+
+An account with a name like "work" or "client" starts out as private. It has a bar, but it stays off your receipts until you say otherwise.
+
+| | You can have | If you don't choose |
+| --- | --- | --- |
+| **How much it shows** | glance, regular, full, or part by part | regular |
+| **Bars** | upright or lying | upright, until there are too many |
+| **Paper** | white, yellow, pink, blue, green | white |
+| **Ink** | black, or a color for each account | black |
+
+It follows your Mac's light and dark mode. Right-click the icon to pin it to your desktop, pause the notes or open it at login. Control Option T opens it from anywhere.
+
+## What it reads
+
+Your numbers stay on your Mac. There's no account and no tracking, and a receipt only leaves when you copy, save or post it.
+
+| It reads | For |
+| --- | --- |
+| The logs in `~/.claude/projects`, `~/.codex/sessions` and `~/.local/share/muse/sessions` | When something ran, in which folder, with which model, and how many tokens it took |
+| The limits Claude Code last saved in `~/.claude.json` | What's left. If there are none, it runs Claude Code's own `/usage` |
+| The answers of `codex app-server` and `muse usage` | What's left on those plans |
+| The small status files in `~/.claude/sessions`, the Claude app's own session files, and the list of running programs | Who's working, since when, and what the session is called |
+| A public [list of model prices](https://github.com/BerriAI/litellm) | The dollars. It's downloaded once a week, and it's the only thing Bar Tab gets from the internet itself |
+
+Your prompts and the answers are in those logs too. Bar Tab passes over them and keeps only the counts. It never opens a saved login, and it doesn't use up any of your plan to find out what's left. Claude Code, Codex and Muse Code do go online with their own login when they're asked about your limits.
+
+Everything it has counted is in one folder, `~/.local/share/agent-usage`.
+
+## If something looks wrong
+
+**It asks for Apple's command line tools.** Bar Tab reads the logs with Python, which comes with those tools. Press **Get them from Apple**, wait for the installer, then press **I have them now**.
+
+**An agent is missing.** It shows up once it has kept a log, so use it for a moment. Then open **Settings**, **Accounts**, and press **Find agents on this Mac**.
+
+**A bar has no number.** That tool hasn't said what's left yet. Use it once and give it a few minutes.
+
+**The first week looks small.** The first time, it reads the last 30 days, as far as your tools still have the logs. From then on it remembers.
+
+**I can't find the icon.** If your menu bar is full, macOS hides what doesn't fit. Control Option T still opens it.
+
+**The picture didn't land in my post.** It's on your clipboard, so press Command V. If you allowed Bar Tab to do that and it stopped after an update, take it out of the list under **Privacy & Security**, **Accessibility**, and allow it again.
+
+**It's something else.** Open an [issue]({REPO}/issues). Please look over your screenshot for project names first.
+
+## How it's made
+
+The panel is one web page inside a small Mac app written in Swift, and a Python script counts the tokens. Apart from Apple's command line tools it needs nothing else. The two typefaces were drawn for it, dot by dot, by a script.
+
+<details>
+<summary>Working on it</summary>
+
+- `app/src/` is the panel. `python3 app/build.py` joins it into `app/widget.html`, which you can also open in a browser to try it with made-up accounts.
+- `mac/` is the app around it. `mac/build.sh` builds it.
+- `collector.py` finds the accounts and counts. `python3 collector.py show` prints a table.
+- `media/scenes.mjs` is what's filmed for this page, `media/film.mjs` films it, and `media/readme.py` writes it.
+
+```
+python3 tests/test_collector.py
+python3 tests/test_running.py
+python3 tests/test_agy_limits.py
+node tests/widget.test.mjs
+mac/tests/run.sh
+```
+
+</details>
+
+## Credits
+
+Made by [Aaron Sulbaran](https://github.com/aaron-sulbaran) with Claude and Muse Code. How the logs are read follows [T3 Code](https://github.com/pingdotgg/t3code) and [CodexBar](https://github.com/steipete/CodexBar). CodexBar knows many more tools than this one, so look there if yours is missing here. If you'd like your receipts on real paper, [claude-receipts](https://github.com/chrishutchinson/claude-receipts) prints them on a receipt printer.
+
+It's under the [MIT license](LICENSE). This is an unofficial project, and the companies behind these agents didn't make it and don't endorse it. All accounts and numbers in the pictures are made up.
+
+{middle(film("closing", "Thank you, come again."))}
+'''
+assert "\u2014" not in page
+with open(os.path.join(HERE, "README.md"), "w", encoding="utf-8") as out:
+    out.write(page)
+print(len(page.split()), "words")

@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Film set: the roll that never ends</title>
+<style>
+@font-face{font-family:W;src:url(../../app/type/BarTab-Wide.ttf)}@font-face{font-family:N;src:url(../../app/type/BarTab-Narrow.ttf)}
+*{box-sizing:border-box}body{margin:0;height:100vh;overflow:hidden;background:#f6c945;color:#17191d;font:26px/34px N;text-transform:uppercase;-webkit-font-smoothing:antialiased;text-align:center}
+#slot{position:absolute;z-index:2;left:90px;right:90px;top:26px;height:12px;border-radius:6px;background:#17191d}
+#paper{position:absolute;left:120px;right:120px;top:32px;bottom:0;overflow:hidden}
+.slip{position:absolute;inset:0 0 auto;height:310px;padding:52px 40px 0;-webkit-mask:linear-gradient(#000 0 0) 0 0/100% calc(100% - 9px) no-repeat,conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 100%/18px 9px repeat-x}
+h1{font:400 104px/84px W;word-spacing:-.42em;margin:0 0 30px;white-space:nowrap}
+hr{border:0;height:3px;margin:0 0 22px;background:repeating-linear-gradient(90deg,#17191d 0 9px,#0000 9px 15px)}
+@media(prefers-color-scheme:dark){body{background:#17191d}#slot{background:#565b66}}
+</style>
+<div id="slot"></div><div id="paper"></div>
+<script>
+// The paper moves a line at a time, stands still to be read, and the next one is another color. It ends where it began.
+const PAPER = matchMedia("(prefers-color-scheme: dark)").matches ? ["#eff1f4", "#f5b8c8", "#f7dc62"] : ["#eff1f4", "#b3d3f2", "#f5b8c8"], LONG = 330, LINE = 15, EVERY = 60, HOLD = 2900;
+const BARS = [2, 1, 1, 2, 3, 1, 1, 1, 2, 2, 1, 3, 1, 1, 2, 1, 3, 1, 1, 2, 1, 1, 2, 3, 1, 2, 1, 1, 3, 1, 1, 2, 2, 1, 1, 3, 1, 2, 1, 1, 2].reduce((s, w, i, all) => { const sum = all.reduce((a, b) => a + b); s.at += w; s.out.push(`${i % 2 ? "#0000" : "#17191d"} ${(s.at - w) / sum * 100}% ${s.at / sum * 100}%`); return s; }, { at: 0, out: [] }).out.join();
+const box = document.getElementById("paper"), slips = PAPER.map(color => { const s = document.createElement("div"); s.className = "slip"; s.style.background = color; s.innerHTML = location.search === "?closing" ? `<h1 style="font-size:68px;line-height:66px;margin:-14px 0 18px;word-spacing:-.3em">Thank you,<br>come again</h1><hr><div style="height:62px;margin:0 170px;background:linear-gradient(90deg,${BARS})"></div>` : "<h1>Bar Tab</h1><hr>What your AI agents had, and what's left"; box.append(s); return s; });
+let start = Date.now(); const turn = HOLD + LONG / LINE * EVERY;
+(function draw() {
+  const t = Date.now() - start, i = Math.floor(t / turn), into = t - i * turn, down = into < HOLD ? 0 : Math.min(LONG, Math.floor((into - HOLD) / EVERY + 1) * LINE);
+  slips.forEach((s, k) => { const now = i % 3 === k, next = (i + 1) % 3 === k; s.style.display = now || next ? "" : "none"; s.style.transform = `translateY(${now ? down : down - LONG}px)`; });
+  requestAnimationFrame(draw);
+})();
+</script>

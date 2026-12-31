@@ -1,0 +1,33 @@
+<div class="root white" id="root">
+<div class="card" id="card">
+  <div class="sheet"><div class="roll" id="roll"></div></div>
+  <div class="screen" id="home">
+    <h1><button id="title" aria-label="Bar Tab, change the paper">Bar Tab</button></h1>
+    <hr>
+    <div class="r"><span id="when"></span><span id="working"></span></div>
+    <div class="fh"><span>Left this week</span><i></i><span class="way" id="way">
+      <button class="up" data-way="upright" aria-label="Upright bars"><b></b><b></b><b></b></button><button class="flat" data-way="lying" aria-label="Lying bars"><b></b><b></b><b></b></button></span></div>
+    <div class="bars" id="bars"><canvas id="punches"></canvas><div class="tip about" id="about" hidden></div></div>
+    <div id="middle"><div id="detail" hidden></div>
+    <div id="sessions"><hr><div id="rows"></div><div class="r q rest"><button id="more"></button><button id="idle"><span></span><i></i></button></div><div id="resting" hidden></div></div></div>
+    <div id="total"><hr>
+      <button class="sum" id="sum"><span class="t">Total</span><span class="n" id="digits"></span></button>
+      <div class="r" style="margin-top:7px"><span id="range"></span><span id="cost"></span></div>
+    </div>
+    <div class="strip" id="strip" tabindex="0"><canvas id="lights" width="752" height="100" style="width:376px;height:50px" role="img"></canvas><div class="tip" id="tip" hidden></div></div>
+    <hr>
+    <div class="foot"><button id="to-receipts">Receipts</button><button id="to-settings">Settings</button></div>
+  </div>
+  <div class="screen" id="receipts" hidden>
+    <div class="tabs" id="periods"></div>
+    <div class="stage" id="stage">
+      <div class="bay" id="bay"><canvas id="slip" role="img"></canvas><div id="spots"></div></div>
+      <div id="tools" hidden></div>
+    </div>
+    <div id="ask" hidden><span>Bar Tab can put the picture into the post for you, once macOS lets it press Paste.</span><button id="allow">Allow</button><button id="myself">I'll paste it</button></div>
+    <div class="acts"><button class="back" data-home>Back</button><button id="edit" aria-pressed="false">Edit</button><button id="copy">Copy</button><button id="save">Save</button><button id="post" class="main">Post on X</button></div>
+  </div>
+  <div class="screen" id="settings" hidden></div>
+  <div class="screen" id="setup" hidden></div>
+</div>
+</div>

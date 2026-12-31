@@ -1,0 +1,138 @@
+{
+ "version": 1,
+ "generated_at": 1798338146,
+ "seconds": 6.9,
+ "cost_note": "What these tokens would cost at public API prices. Not money spent.",
+ "running": [
+  {
+   "account": "claude-ultra",
+   "name": "Example session 1",
+   "project": "Example",
+   "model": "claude-opus-5-6",
+   "state": "working",
+   "since": 1798338058,
+   "id": "x0"
+  },
+  {
+   "account": "claude-ultra",
+   "name": "Example session 2",
+   "project": "Example",
+   "model": "claude-sonnet-5-6",
+   "state": "waiting",
+   "since": 1798338099,
+   "id": "x1"
+  }
+ ],
+ "accounts": {
+  "claude-ultra": {
+   "name": "Ultra",
+   "label": "Claude Ultra",
+   "tool": "claude",
+   "private": false,
+   "limits": {
+    "status": "ok",
+    "windows": [
+     {
+      "window": "week",
+      "used_pct": 91,
+      "resets_at": 1798574400,
+      "read_at": 1798337899
+     }
+    ],
+    "note": null,
+    "asked_at": 1798338146
+   },
+   "usage": {}
+  },
+  "claude-pro": {
+   "name": "Pro",
+   "label": "Claude Pro",
+   "tool": "claude",
+   "private": false,
+   "limits": {
+    "status": "ok",
+    "windows": [
+     {
+      "window": "5h",
+      "used_pct": 0,
+      "resets_at": null,
+      "read_at": 1798335617
+     },
+     {
+      "window": "week",
+      "used_pct": 48.0,
+      "resets_at": 1798498800,
+      "read_at": 1798335617
+     }
+    ],
+    "note": "updates when this account is used",
+    "asked_at": 1798338146
+   },
+   "usage": {}
+  },
+  "claude-work": {
+   "name": "Work",
+   "label": "Claude Work",
+   "tool": "claude",
+   "private": true,
+   "limits": {
+    "status": "unknown",
+    "windows": [],
+    "note": null
+   },
+   "usage": {}
+  },
+  "codex": {
+   "name": "Codex",
+   "label": "Codex",
+   "tool": "codex",
+   "private": false,
+   "limits": {
+    "status": "ok",
+    "windows": [
+     {
+      "window": "5h",
+      "used_pct": 0,
+      "resets_at": 1798355945,
+      "read_at": 1798337945
+     },
+     {
+      "window": "week",
+      "used_pct": 15,
+      "resets_at": 1798566586,
+      "read_at": 1798337945
+     }
+    ],
+    "note": null,
+    "asked_at": 1798337945
+   },
+   "usage": {}
+  },
+  "muse": {
+   "name": "Muse",
+   "label": "Muse Code",
+   "tool": "muse",
+   "private": false,
+   "limits": {
+    "status": "unknown",
+    "windows": [],
+    "note": "the server sent no usage data for this subscription; this can happen before your first use in a new window",
+    "asked_at": 1798338147
+   },
+   "usage": {}
+  },
+  "antigravity": {
+   "name": "Gemini",
+   "label": "Gemini",
+   "tool": "antigravity",
+   "private": false,
+   "limits": {
+    "status": "unknown",
+    "windows": [],
+    "note": "not set up yet",
+    "asked_at": 1798338146
+   },
+   "usage": {}
+  }
+ }
+}
