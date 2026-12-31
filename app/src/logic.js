@@ -34,6 +34,7 @@ function whole(saved) {
   out.messages = Object.fromEntries(Object.entries(WORDS).map(([kind, words]) =>
     [kind, { on: from.messages?.[kind]?.on !== false, text: text(from.messages?.[kind]?.text, "", 80).trim() || words }]));
   out.shows = from.shows !== false;
+  out.closed = Number.isFinite(from.closed) ? from.closed : 0;  // the last closed tab that was opened
   out.signoff = text(from.signoff, "Thank you, come again", 34);
   out.post = text(from.post, "My tab with my AI agents", 200);
   out.paste = from.paste === true;  // asked once whether the app may paste the picture into X
@@ -214,20 +215,9 @@ function notes(before, after, now) {
           ...sessionWords(before, after, 300, 600, 200)];
 }
 
-// What each account did between two readings: a session started, or tokens were written.
-function moves(before, after) {
-  const running = data => new Set(data.running.filter(s => s.state === "working").map(s => s.id)), old = running(before);
-  const recent = (data, id, hours) => (data.accounts[id]?.hours || []).slice(-hours).reduce((a, b) => a + b, 0);
-  const passed = Math.floor(after.generated_at / 3600) - Math.floor(before.generated_at / 3600);
-  return shownAccounts().map(([id]) => ({
-    started: after.running.some(s => s.account === id && s.state === "working" && !old.has(s.id)),
-    wrote: passed >= 0 && passed < 40 && recent(after, id, 1 + passed) > recent(before, id, 1),
-  }));
-}
-
 // ---- receipts ----
 
-const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["last_week", "Last week"], ["month", "This month"]];
+const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["last_week", "Last week"], ["month", "This month"], ["closed", "Closed"]];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const oclock = hour => (hour + 11) % 12 + 1 + (hour < 12 ? " AM" : " PM");
 const numeric = seconds => { const d = new Date(seconds * 1000); return [d.getMonth() + 1, d.getDate(), d.getFullYear() % 100].map(n => String(n).padStart(2, "0")).join("/"); };
@@ -258,6 +248,32 @@ function receipt(data, period, only = null) {
     busiest: !written ? "" : day ? oclock(top) : period === "month" ? numeric(recap.from + top * 86400 + 43200).slice(0, 5) : DAYS[(top + 1) % 7],
     active: whole.filter(Boolean).length,
   };
+}
+
+// ---- a closed tab: what was left when a week ended ----
+
+const WEEK = 7 * 86400;
+const weekLeft = week => ({ left: Math.round(100 - Math.max(0, Math.min(100, week.used_pct))), most: week.at - week.read_at > 3600 });  // more may have been used after an old reading
+// The accounts whose week ended lately, and that may be on a receipt.
+const closedWeeks = (data, now) => ACCOUNTS.map(([id]) => ({ id, ...data?.closed?.[id] }))
+  .filter(a => a.weeks?.length && a.weeks[0].at > now - 2 * WEEK && prefs.accounts[a.id].receipt);
+function closing(data, now, only = null) {
+  if (!data) return null;
+  const found = closedWeeks(data, now).filter(a => only ? a.id === only : prefs.accounts[a.id].show), own = only && found[0], last = own?.weeks[0];
+  const lines = found.map(a => ({ id: a.id, name: prefs.accounts[a.id].name, ...weekLeft(a.weeks[0]) })), most = lines.some(line => line.most);
+  const [next] = shownAccounts().filter(([id]) => prefs.accounts[id].receipt && (!only || id === only)).map(([id]) => ({ name: prefs.accounts[id].name, at: (data.accounts?.[id]?.limits?.windows || []).find(w => w.window === "week")?.resets_at }))
+    .filter(a => a.at > now).sort((a, b) => a.at - b.at);
+  return {
+    closing: true, title: own ? "Tab closed" : "Tabs closed", dates: own ? numeric(last.at - WEEK) + " to " + numeric(last.at) : lines.length ? "The last week of each tab" : "", lines, most,
+    left: lines.length ? Math.round(lines.reduce((sum, line) => sum + line.left, 0) / lines.length) : null,
+    off: !!only && !prefs.accounts[only].receipt, next: next ? next.name + (only ? " closes " : " closes first, ") + dayTime(next.at, now) : "",
+    ...own && { weeks: own.weeks.map(weekLeft).reverse(), busiest: own.busiest ? DAYS[new Date(own.busiest + "T12:00").getDay()] : "", read: weekLeft(last).most ? until(last.at, last.read_at) + " before the end" : "" },
+  };
+}
+// The tab that closed last, for a week, or until its receipt was opened.
+function lastClosed(data, now) {
+  const [last] = closedWeeks(data, now).filter(a => prefs.accounts[a.id].show).sort((a, b) => b.weeks[0].at - a.weeks[0].at), at = last?.weeks[0].at;
+  return at > Math.max(prefs.closed, now - WEEK) ? { id: last.id, name: prefs.accounts[last.id].name, at } : null;
 }
 
 // Code 39, the plain barcode every scanner reads. One array of widths per sign: bar, gap, bar, ... with a gap at the end.

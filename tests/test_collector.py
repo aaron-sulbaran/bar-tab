@@ -163,6 +163,25 @@ class Collector(unittest.TestCase):
         month = got["month"]["accounts"]["a"]["bars"]
         self.assertEqual((len(month), month[0], month[29], sum(month)), (31, 2, 110, 1118))
 
+    def test_a_closed_week_is_the_last_reading_before_its_reset(self):
+        zone, week, noon = ZoneInfo("America/Chicago"), 7 * 86400, c.seconds("2026-12-29T12:00:00-06:00")
+        rows = [("codex", "week", noon - n * week, 10 * n + 8, noon - n * week - 480) for n in range(8)]  # eight weeks, 8% used in the newest
+        rows += [("codex", "week", noon + week, 3, noon + 60), ("codex", "5h", noon - 3600, 99, noon - 3700),  # still open, and not a week
+                 # The tool moved this reset two days before it came, so that week never closed on the 27th.
+                 ("claude-pro", "week", noon - 2 * 86400, 20, noon - 4 * 86400), ("claude-pro", "week", noon - 86400, 58, noon - 86400 - 7200),
+                 # And this one it moved forward: the later date was given up, the earlier one came.
+                 ("muse", "week", noon + 3 * 86400, 30, noon - 4 * 86400), ("muse", "week", noon - 3600, 44, noon - 4000), ("muse", "week", noon - 3600 - week, 70, noon - week - 4000)]
+        self.db.executemany("insert into readings(account, window, resets_at, used_pct, read_at) values(?,?,?,?,?)", rows)
+        for key, day, output in (("a", "2026-12-22T09:00:00-06:00", 500), ("b", "2026-12-23T23:30:00-06:00", 90), ("c", "2026-12-23T08:00:00-06:00", 30), ("d", "2026-12-24T00:30:00-06:00", 100)):
+            self.db.execute("insert into events values(?,'codex',?,'m','','s',0,0,0,0,?)", (key, c.seconds(day), output))  # "a" is before the week began
+        got = c.closed(self.db, noon + 600, zone)
+        self.assertEqual(sorted(got), ["claude-pro", "codex", "muse"])
+        self.assertEqual([w["used_pct"] for w in got["muse"]["weeks"]], [44, 70])
+        self.assertEqual(got["codex"]["weeks"], [{"at": noon - n * week, "used_pct": 10 * n + 8, "read_at": noon - n * week - 480} for n in range(6)])
+        self.assertEqual(got["codex"]["busiest"], "2026-12-23")
+        self.assertEqual(got["claude-pro"], {"weeks": [{"at": noon - 86400, "used_pct": 58, "read_at": noon - 86400 - 7200}], "busiest": None})
+        self.assertEqual(c.closed(self.db, noon - 20 * week, zone), {})
+
     def test_recaps_keep_every_token_when_the_clocks_change(self):
         zone = ZoneInfo("America/Chicago")
         at = lambda *when: int(datetime(2026, *when, tzinfo=zone).timestamp())

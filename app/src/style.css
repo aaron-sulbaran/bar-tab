@@ -30,6 +30,8 @@ hr{border:0;height:2px;margin:9px 0;background:repeating-linear-gradient(90deg,v
 .account{position:absolute;cursor:pointer;border-radius:4px}.stale span:not(.name){color:var(--sub)}
 .words{transition:opacity .14s}.words.away{opacity:0}
 .words span{position:absolute;white-space:nowrap;line-height:1;pointer-events:none}
+/* paper round the numbers, so a falling piece passes behind them */
+.words span:not(.name){text-shadow:2px 0 var(--paper),-2px 0 var(--paper),0 2px var(--paper),0 -2px var(--paper)}
 .name{padding:3px 4px 2px;margin-left:-4px;overflow:hidden;text-overflow:ellipsis}.busy .name{background:var(--ink);color:var(--paper);margin-left:0;padding-right:0;text-overflow:clip}
 .small{font-size:14px;color:var(--sub)}.low{color:var(--red)!important}
 .session{display:grid;grid-template-columns:11px 54px minmax(0,1fr) auto auto;column-gap:9px;align-items:center;height:26px;width:calc(100% + 16px);margin:0 -8px;padding:0 8px;border-radius:7px;cursor:default}

@@ -39,6 +39,8 @@ hr{border:0;height:2px;margin:9px 0;background:repeating-linear-gradient(90deg,v
 .account{position:absolute;cursor:pointer;border-radius:4px}.stale span:not(.name){color:var(--sub)}
 .words{transition:opacity .14s}.words.away{opacity:0}
 .words span{position:absolute;white-space:nowrap;line-height:1;pointer-events:none}
+/* paper round the numbers, so a falling piece passes behind them */
+.words span:not(.name){text-shadow:2px 0 var(--paper),-2px 0 var(--paper),0 2px var(--paper),0 -2px var(--paper)}
 .name{padding:3px 4px 2px;margin-left:-4px;overflow:hidden;text-overflow:ellipsis}.busy .name{background:var(--ink);color:var(--paper);margin-left:0;padding-right:0;text-overflow:clip}
 .small{font-size:14px;color:var(--sub)}.low{color:var(--red)!important}
 .session{display:grid;grid-template-columns:11px 54px minmax(0,1fr) auto auto;column-gap:9px;align-items:center;height:26px;width:calc(100% + 16px);margin:0 -8px;padding:0 8px;border-radius:7px;cursor:default}
@@ -177,6 +179,7 @@ function whole(saved) {
   out.messages = Object.fromEntries(Object.entries(WORDS).map(([kind, words]) =>
     [kind, { on: from.messages?.[kind]?.on !== false, text: text(from.messages?.[kind]?.text, "", 80).trim() || words }]));
   out.shows = from.shows !== false;
+  out.closed = Number.isFinite(from.closed) ? from.closed : 0;  // the last closed tab that was opened
   out.signoff = text(from.signoff, "Thank you, come again", 34);
   out.post = text(from.post, "My tab with my AI agents", 200);
   out.paste = from.paste === true;  // asked once whether the app may paste the picture into X
@@ -357,20 +360,9 @@ function notes(before, after, now) {
           ...sessionWords(before, after, 300, 600, 200)];
 }
 
-// What each account did between two readings: a session started, or tokens were written.
-function moves(before, after) {
-  const running = data => new Set(data.running.filter(s => s.state === "working").map(s => s.id)), old = running(before);
-  const recent = (data, id, hours) => (data.accounts[id]?.hours || []).slice(-hours).reduce((a, b) => a + b, 0);
-  const passed = Math.floor(after.generated_at / 3600) - Math.floor(before.generated_at / 3600);
-  return shownAccounts().map(([id]) => ({
-    started: after.running.some(s => s.account === id && s.state === "working" && !old.has(s.id)),
-    wrote: passed >= 0 && passed < 40 && recent(after, id, 1 + passed) > recent(before, id, 1),
-  }));
-}
-
 // ---- receipts ----
 
-const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["last_week", "Last week"], ["month", "This month"]];
+const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["last_week", "Last week"], ["month", "This month"], ["closed", "Closed"]];
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const oclock = hour => (hour + 11) % 12 + 1 + (hour < 12 ? " AM" : " PM");
 const numeric = seconds => { const d = new Date(seconds * 1000); return [d.getMonth() + 1, d.getDate(), d.getFullYear() % 100].map(n => String(n).padStart(2, "0")).join("/"); };
@@ -401,6 +393,32 @@ function receipt(data, period, only = null) {
     busiest: !written ? "" : day ? oclock(top) : period === "month" ? numeric(recap.from + top * 86400 + 43200).slice(0, 5) : DAYS[(top + 1) % 7],
     active: whole.filter(Boolean).length,
   };
+}
+
+// ---- a closed tab: what was left when a week ended ----
+
+const WEEK = 7 * 86400;
+const weekLeft = week => ({ left: Math.round(100 - Math.max(0, Math.min(100, week.used_pct))), most: week.at - week.read_at > 3600 });  // more may have been used after an old reading
+// The accounts whose week ended lately, and that may be on a receipt.
+const closedWeeks = (data, now) => ACCOUNTS.map(([id]) => ({ id, ...data?.closed?.[id] }))
+  .filter(a => a.weeks?.length && a.weeks[0].at > now - 2 * WEEK && prefs.accounts[a.id].receipt);
+function closing(data, now, only = null) {
+  if (!data) return null;
+  const found = closedWeeks(data, now).filter(a => only ? a.id === only : prefs.accounts[a.id].show), own = only && found[0], last = own?.weeks[0];
+  const lines = found.map(a => ({ id: a.id, name: prefs.accounts[a.id].name, ...weekLeft(a.weeks[0]) })), most = lines.some(line => line.most);
+  const [next] = shownAccounts().filter(([id]) => prefs.accounts[id].receipt && (!only || id === only)).map(([id]) => ({ name: prefs.accounts[id].name, at: (data.accounts?.[id]?.limits?.windows || []).find(w => w.window === "week")?.resets_at }))
+    .filter(a => a.at > now).sort((a, b) => a.at - b.at);
+  return {
+    closing: true, title: own ? "Tab closed" : "Tabs closed", dates: own ? numeric(last.at - WEEK) + " to " + numeric(last.at) : lines.length ? "The last week of each tab" : "", lines, most,
+    left: lines.length ? Math.round(lines.reduce((sum, line) => sum + line.left, 0) / lines.length) : null,
+    off: !!only && !prefs.accounts[only].receipt, next: next ? next.name + (only ? " closes " : " closes first, ") + dayTime(next.at, now) : "",
+    ...own && { weeks: own.weeks.map(weekLeft).reverse(), busiest: own.busiest ? DAYS[new Date(own.busiest + "T12:00").getDay()] : "", read: weekLeft(last).most ? until(last.at, last.read_at) + " before the end" : "" },
+  };
+}
+// The tab that closed last, for a week, or until its receipt was opened.
+function lastClosed(data, now) {
+  const [last] = closedWeeks(data, now).filter(a => prefs.accounts[a.id].show).sort((a, b) => b.weeks[0].at - a.weeks[0].at), at = last?.weeks[0].at;
+  return at > Math.max(prefs.closed, now - WEEK) ? { id: last.id, name: prefs.accounts[last.id].name, at } : null;
 }
 
 // Code 39, the plain barcode every scanner reads. One array of widths per sign: bar, gap, bar, ... with a gap at the end.
@@ -623,17 +641,25 @@ function buildBars() {
 function setSpots() {
   const old = Object.fromEntries(spots.map(s => [s.id, s]));
   spots = tabs.map((a, i) => {
-    const level = a.week ?? a.five, s = old[a.id] || { id: a.id, shown: null, stepAt: 0, wroteAt: -1e9, dryUntil: 0, habit: null, habitAt: 0 };
-    return Object.assign(s, { i, level, target: level ?? 0, busy: a.busy, even: a.week === null ? null : a.even, blocked: level > 0 && a.week !== null && a.five === 0, shown: s.shown === null || s.level === null || still.matches ? level ?? 0 : s.shown });
+    const level = a.week ?? a.five, s = old[a.id] || { id: a.id, shown: null, met: false, stepAt: 0, habit: null, habitAt: 0 };
+    // Another week, or another window, is not usage: only what was used falls.
+    const ends = a.week === null ? 0 : data?.accounts[a.id].limits.windows.find(w => w.window === "week").resets_at || 0, other = level === null || Math.abs(ends - (s.ends ?? ends)) > 86400 && level < s.shown;
+    if (other) s.shown = level ?? 0;
+    return Object.assign(s, { i, ends, level, target: level ?? 0, busy: a.busy, even: a.week === null ? null : a.even, blocked: level > 0 && a.week !== null && a.five === 0, shown: s.shown === null || s.level === null || still.matches ? level ?? 0 : s.shown });
   });
 }
 function stepSpots(now) {
   let moving = now - fillAt < 620 || !!flip || chads.length > 0;
+  // While the panel is closed a bar stays as it was last seen. Once the paper is down, every percent that was used since falls out of it.
+  const ready = screen === "home" && !flip && now - fillAt > 300;
   for (const s of spots) {
-    if (s.shown !== s.target) {
-      if (now - s.stepAt >= 30) { s.shown += Math.sign(s.target - s.shown); s.stepAt = now; }
-      moving = true;
+    if (now - fillAt > 620) s.met = true;
+    if (s.shown !== s.target && ready) {
+      const gap = Math.abs(s.target - s.shown), pause = Math.min(30, 700 / gap), steps = Math.min(gap, s.stepAt < fillAt ? 1 : (now - s.stepAt) / pause | 0);
+      if (steps) s.stepAt = now;
+      for (let i = 0; i < steps; i++) { if (s.target < s.shown) letFall(s, now); s.shown += Math.sign(s.target - s.shown); }
     }
+    if (s.shown !== s.target && screen === "home") moving = true;  // else it waits, without a clock
     // While an account works, its bar has small habits. Which one comes next, and when, is never the same.
     if (s.busy && !still.matches) {
       if (!s.habit && now > s.habitAt) { s.habit = ["row", "climb", "blink", "blink"][Math.random() * 4 | 0]; s.habitAt = now; }
@@ -658,7 +684,7 @@ function drawPunches(now) {
       x.fillText("?", well.x + well.w / 2, well.y + well.h / 2 + 2);
       continue;
     }
-    const lit = Math.round(s.shown * (1 - (1 - rise) ** 2)), color = s.level <= LOW ? colors.red : prefs.ink === "account" ? colors[s.id] : colors.ink;
+    const lit = Math.round(s.shown * (s.met ? 1 : 1 - (1 - rise) ** 2)), color = s.level <= LOW ? colors.red : prefs.ink === "account" ? colors[s.id] : colors.ink;
     const tip = lit - 1, tipRow = lying ? tip >> 2 : tip / 10 | 0, wide = lying ? 4 : 10, age = now - s.habitAt;
     for (let k = 0; k < 100; k++) {
       let [px, py, pw, ph, odd] = punch(well, lying, k), empty = 1;
@@ -690,19 +716,18 @@ function drawPunches(now) {
   chads = chads.filter(c => now - c.at < 2600);
   for (const c of chads) {
     const t = (now - c.at) / 1000, y = Math.min(c.floor, c.y + 420 * t * t), down = y === c.floor;
-    x.save(); x.globalAlpha = Math.min(1, (2600 - (now - c.at)) / 500); x.fillStyle = c.color;
-    x.translate(c.x + c.w / 2 + (down ? c.drift * Math.sqrt((c.floor - c.y) / 420) : c.drift * t), y); x.rotate(down ? c.turn > 0 ? .3 : -.3 : c.turn * t); x.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); x.restore();
+    x.save(); x.globalAlpha = Math.min(1, (2600 - (now - c.at)) / 500);
+    x.translate(c.x + c.w / 2 + (down ? c.drift * Math.sqrt((c.floor - c.y) / 420) : c.drift * t), y); x.rotate(down ? c.turn > 0 ? .3 : -.3 : c.turn * t);
+    x.fillStyle = colors.paper; x.fillRect(-c.w / 2 - 1.2, -c.h / 2 - 1.2, c.w + 2.4, c.h + 2.4);  // a hair of paper round it, or it is lost in front of a full bar
+    x.fillStyle = c.color; x.fillRect(-c.w / 2, -c.h / 2, c.w, c.h); x.restore();
   }
   x.globalAlpha = 1;
 }
-function wrote(id) {
-  const s = spots.find(s => s.id === id), now = performance.now();
-  if (!s || still.matches || now < s.dryUntil || !s.shown || flip || screen !== "home") return;
-  s.dryUntil = now + 4 * 60000;
-  const [px, py, w, h] = punch(place(lyingNow(), s.i, tabs.length).well, lyingNow(), s.shown - 1);
-  chads.push({ at: now, x: px, y: py, w, h, floor: $("bars").offsetHeight + 6, drift: (Math.random() - .5) * 26, turn: Math.random() < .5 ? 5 : -5,
-               color: s.level <= LOW ? colors.red : prefs.ink === "account" ? colors[id] : colors.ink });
-  kick();
+// One percent is one piece of paper. The last ones of a pile lie on the first.
+function letFall(s, now) {
+  const [x, y, w, h] = punch(place(lyingNow(), s.i, tabs.length).well, lyingNow(), s.shown - 1);
+  chads.push({ at: now, x, y, w, h, floor: $("bars").offsetHeight + 6 - Math.min(3, chads.length / 12 | 0) * 3, drift: (Math.random() - .5) * 26, turn: Math.random() < .5 ? 5 : -5,
+               color: s.level <= LOW ? colors.red : prefs.ink === "account" ? colors[s.id] : colors.ink });
 }
 function turnBars(way) {
   const was = lyingNow();
@@ -1051,7 +1076,8 @@ function refresh() {
     if (picked && !tabs.some(a => a.id === picked)) { picked = null; $("detail").hidden = true; }
     if (picked) buildDetail();
     setSessions(shown);
-    $("to-receipts").textContent = picked ? tabs.find(a => a.id === picked).name + "'s receipt" : "Receipts";
+    ended = picked ? null : lastClosed(data, now);
+    $("to-receipts").textContent = picked ? tabs.find(a => a.id === picked).name + "'s receipt" : ended ? ended.name + "'s tab closed" : "Receipts";
     $("total").hidden = !prefs.show.total;
     setTotal();
     strip.hidden = !prefs.show.hours;
@@ -1075,7 +1101,8 @@ function go(name) {
 for (const button of $("way").children) button.onclick = () => turnBars(button.dataset.way);
 for (const button of document.querySelectorAll("[data-home]")) button.onclick = () => go("home");
 $("sum").onclick = () => { range = (range + 1) % RANGES.length; setTotal(); if (picked) { buildDetail(); fit(); } };
-$("to-receipts").onclick = () => openReceipts(picked);
+let ended = null;
+$("to-receipts").onclick = () => { if (ended) period = "closed"; openReceipts(picked || ended?.id || null); };
 $("to-settings").onclick = () => go("settings");
 addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
@@ -1098,7 +1125,7 @@ const paperNow = () => prefs.slip.paper === "same" ? prefs.paper : prefs.slip.pa
 const deskNow = () => prefs.slip.desk === "auto" ? MATCH[paperNow()] : prefs.slip.desk;
 const changeSlip = next => { change({ slip: { ...raw.slip, ...next } }); showSlip(); };
 for (const [id, name] of PERIODS) {
-  const tab = add($("periods"), "button", "", name);
+  const tab = add($("periods"), "button", "", name.replace(/^This (.)/, (_, letter) => letter.toUpperCase()));  // six have to fit in one line
   tab.dataset.period = id;
   tab.onclick = () => { period = id; if (editing) showSlip(); else printSlip(); };
 }
@@ -1125,15 +1152,61 @@ function drawSlip(x, r, measure) {
   const write = (text, at, size, align = "left", color = ink, face = "Narrow") => { if (measure) return; x.font = `${size}px "BarTab ${face}"`; x.textAlign = align; x.fillStyle = color; x.fillText(text, at, y); };
   const rule = () => { y += 10; if (!measure) { x.fillStyle = ink; for (let at = left; at < right; at += 10) x.fillRect(at, y, Math.min(6, right - at), 2); } y += 22; };
   x.textBaseline = "alphabetic";
-  y += 24; if (!measure) { x.save(); x.wordSpacing = "-20px"; } write("BAR TAB", W / 2, 48, "center", ink, "Wide"); if (!measure) x.restore();
-  y += 28; write(only ? prefs.accounts[only].name + ", " + r.title.toLowerCase() : r.title, W / 2, 20, "center");
+  y += 24; if (!measure) { x.save(); x.wordSpacing = "-20px"; } write(r.closing ? only ? "TAB" : "TABS" : "BAR TAB", W / 2, 48, "center", ink, "Wide"); if (r.closing) { y += 42; write("CLOSED", W / 2, 48, "center", ink, "Wide"); } if (!measure) x.restore();
+  if (!r.closing || only) y += 28; write(r.closing ? only ? prefs.accounts[only].name : "" : only ? prefs.accounts[only].name + ", " + r.title.toLowerCase() : r.title, W / 2, 20, "center");
   if (only) parts.push({ what: "everybody", from: y - 20, to: y + 6 });
   y += 18; write(r.dates, W / 2, 14, "center", soft);
   if (look.name.trim()) { y += 20; write(look.name.trim(), W / 2, 16, "center"); }
   rule();
-  if (!r.written) {
-    write(r.off ? "Not on receipts, see Settings" : "Nothing on the tab", W / 2, 16, "center");
+  if (r.closing ? !r.lines.length : !r.written) {
+    write(r.off ? "Not on receipts, see Settings" : r.closing ? "No tab closed yet" : "Nothing on the tab", W / 2, 16, "center");
+    if (r.next && !r.off) { y += 21; write(r.next, W / 2, 14, "center", soft); }
     return { height: y + 24, parts };
+  }
+  const close = code => {
+    if (prefs.signoff || look.code || r.closing) { y -= 2; rule(); }
+    if (prefs.signoff) { write(prefs.signoff, W / 2, 16, "center"); y += 14; }
+    if (r.closing) { y += prefs.signoff ? 6 : 0; write("Bar Tab", W / 2, 14, "center", soft); y += 14; }
+    if (look.code) {
+      const bars = barcode(String(code)), unit = Math.min(1.6, wide / bars.reduce((a, b) => a + b)), full = bars.reduce((a, b) => a + b) * unit;
+      if (!measure) { let at = (W - full) / 2; bars.forEach((size, i) => { if (i % 2 === 0) { x.fillStyle = ink; x.fillRect(at, y, size * unit, 34); } at += size * unit; }); }
+      y += 40;
+    }
+    return { height: Math.round(y + 18), parts };
+  };
+  if (r.closing) {
+    // A week is a hundred punches, and what was left is still in the paper.
+    const punches = (at, top, across, down, w, h, space, left) => { if (!measure) for (let i = 0; i < across * down; i++) { x.fillStyle = i >= Math.min(across * down - (left ? 1 : 0), Math.round(across * down * (1 - left / 100))) ? ink : pale; x.fillRect(at + (i / down | 0) * (w + space), top + i % down * (h + space), w, h); } };
+    if (r.weeks) {
+      const size = (wide + 2) / 25 - 2;
+      y -= 10; punches(left, y, 25, 4, size, 18, 2, r.left); y += 4 * 20 + 18;
+      write("Used", left, 16); write(100 - r.left + "%", right, 16, "right"); y += 13;
+    } else {
+      const step = Math.min(11, (wide - 56 - Math.max(...r.lines.map(line => line.name.length)) * 8.5) / 20);  // a long name makes the punches narrower
+      for (const line of r.lines) {
+        write(line.name, left, 16); write(line.left + "%", right, 16, "right"); punches(right - 48 - 20 * step, y - 12, 20, 2, step - 2, 7, 2, line.left);
+        if (r.lines.length > 1) parts.push({ what: line.id, name: line.name, from: y - 17, to: y + 9 });
+        y += 27;
+      }
+      y -= 24; rule();
+    }
+    y += 16; write("Left on the table", left, 27); write(r.left + "%", right, 27, "right");
+    if (!r.weeks && r.lines.length > 1) { y += 20; write("On average, across " + r.lines.length + " plans", left, 14, "left", soft); }
+    if (!r.weeks && r.most) { y += 18; write("Some were read hours before the end", left, 14, "left", soft); }
+    if (r.weeks?.length > 1 && look.chart) {
+      rule(); write("The last " + ["two", "three", "four", "five", "six"][r.weeks.length - 2] + " weeks", left, 14, "left", soft); y += 12;
+      r.weeks.forEach((week, i) => {
+        const at = left + i * (wide - 41) / 5;
+        if (!measure) for (let row = 0; row < 10; row++) for (let col = 0; col < 6; col++) { x.fillStyle = 9 - row < Math.max(week.left ? 1 : 0, Math.round(week.left / 10)) ? ink : pale; x.fillRect(at + col * 7, y + row * 7, 6, 6); }
+        y += 86; write(week.left + "%", at + 20.5, 14, "center"); y -= 86;
+      });
+      y += 88;
+    }
+    const facts = [["Busiest", look.facts && r.busiest], ["Read last", r.read]].filter(([, value]) => value);
+    if (facts.length) rule();
+    facts.forEach(([name, value], i) => { y += i ? 21 : 0; write(name, left, 16); write(value, right, 16, "right"); });
+    y += 2;
+    return close(r.left);
   }
   if (look.who) {
     write("Sessions", left, 14, "left", soft); write(r.all ? "Read and written" : "Tokens written", right, 14, "right", soft); y += 22;
@@ -1169,14 +1242,7 @@ function drawSlip(x, r, measure) {
   y += size * .7 - 10; write("TOTAL", left, size); write(digits, right, size, "right");
   y += 22; write(r.all ? look.cost ? "Read and written" : "Tokens read and written" : look.cost ? "Tokens" : "Tokens written", left, 14, "left", soft); if (look.cost) write(money(r.cost) + (r.more ? "+" : "") + " at API prices", right, 14, "right", soft);
   parts.push({ what: "total", from, to: y + 6 });
-  if (prefs.signoff || look.code) { y -= 2; rule(); }
-  if (prefs.signoff) { write(prefs.signoff, W / 2, 16, "center"); y += 14; }
-  if (look.code) {
-    const code = barcode(String(Math.round(r.written))), unit = Math.min(1.6, wide / code.reduce((a, b) => a + b)), full = code.reduce((a, b) => a + b) * unit;
-    if (!measure) { let at = (W - full) / 2; code.forEach((size, i) => { if (i % 2 === 0) { x.fillStyle = ink; x.fillRect(at, y, size * unit, 34); } at += size * unit; }); }
-    y += 40;
-  }
-  return { height: Math.round(y + 18), parts };
+  return close(Math.round(r.written));
 }
 function paperPath(x, height) {
   const teeth = 32, step = W / teeth;
@@ -1192,14 +1258,17 @@ function nextNumbers() {
 function showSlip() {
   for (const tab of $("periods").children) tab.setAttribute("aria-pressed", String(tab.dataset.period === period));
   readColors();
-  slip = receipt(data, period, only) || { title: PERIODS.find(([id]) => id === period)[1], dates: "", lines: [], written: 0, cost: 0, bars: [], models: [] };
+  slip = period === "closed" ? closing(data, seconds(), only) : receipt(data, period, only);
+  if (period === "closed" && slip?.lines.length && !editing) { const news = lastClosed(data, seconds()); if (news && (!only || only === news.id)) change({ closed: news.at }); }
+  slip ||= { title: PERIODS.find(([id]) => id === period)[1], dates: "", lines: [], written: 0, cost: 0, bars: [], models: [] };
   const canvas = $("slip"), x = canvas.getContext("2d"), { height, parts } = drawSlip(x, slip, true), scale = Math.max(2, devicePixelRatio), size = editing ? 188 / W : 1;
   canvas.width = W * scale; canvas.height = height * scale;
   canvas.style.cssText = `width:${W * size}px;height:${height * size}px`;
   x.setTransform(scale, 0, 0, scale, 0, 0);
   paperPath(x, height); x.fillStyle = PAPERS[paperNow()]; x.fill();
   drawSlip(x, slip);
-  canvas.setAttribute("aria-label", `${slip.title}, ${slip.dates}, ${number(slip.written)} tokens ${slip.all ? "read and written" : "written"} in ${slip.sessions || 0} sessions`);
+  const blank = slip.closing ? !slip.lines.length : !slip.written;
+  canvas.setAttribute("aria-label", slip.closing ? `${slip.title}, ${slip.dates}. ${blank ? "No tab closed yet" : slip.left + "% left on the table"}` : `${slip.title}, ${slip.dates}, ${number(slip.written)} tokens ${slip.all ? "read and written" : "written"} in ${slip.sessions || 0} sessions`);
   // What can be clicked on the paper itself.
   const spots = $("spots"), at = [...spots.children].indexOf(document.activeElement);
   spots.replaceChildren();
@@ -1211,7 +1280,7 @@ function showSlip() {
     spot.onclick = part.what === "total" ? nextNumbers : () => { only = part.what === "everybody" ? null : part.what; printSlip(); };
   }
   spots.children[at]?.focus({ preventScroll: true });
-  for (const id of ["copy", "save", "post"]) $(id).disabled = !slip.written;
+  for (const id of ["copy", "save", "post"]) $(id).disabled = blank;
   fit();
   return height;
 }
@@ -1340,7 +1409,7 @@ function controls(box, again) {
 let trying = false, mini = null;
 function drawMini(choose) {
   if (!mini?.isConnected) return;
-  const before = { raw, picked, idleOpen, everyRow, hoverAccount, folding, screen }, home = $("home"), shut = $("detail").hidden, now = performance.now();
+  const before = { raw, picked, idleOpen, everyRow, hoverAccount, folding, screen, fillAt, chads }, unseen = Object.fromEntries(spots.map(({ id, shown, met, stepAt }) => [id, { shown, met, stepAt }])), home = $("home"), shut = $("detail").hidden, now = performance.now();
   trying = true; folding = 1; picked = null; idleOpen = everyRow = false; hoverAccount = -1; screen = "home"; builtFor = rowsFor = "";
   $("detail").hidden = true; home.hidden = false; home.classList.add("unseen");
   if (choose) choose(); else refresh();
@@ -1355,9 +1424,10 @@ function drawMini(choose) {
   add(card, "div", "sheet"); card.append(copy);
   mini.replaceChildren(root);
   home.hidden = true; home.classList.remove("unseen"); $("detail").hidden = shut;
-  ({ raw, picked, idleOpen, everyRow, hoverAccount, folding, screen } = before);
+  ({ raw, picked, idleOpen, everyRow, hoverAccount, folding, screen, fillAt, chads } = before);
   setPrefs(JSON.stringify(raw)); builtFor = rowsFor = "";
   readColors(); tabs = view(data || { running: [], accounts: {}, generated_at: seconds() }, seconds()).accounts; setSpots();
+  for (const s of spots) Object.assign(s, unseen[s.id]);  // what has yet to fall on the real one still does
   trying = false;
 }
 // Pointing at a choice shows it on the small tab, and leaving takes it back. After a click it shows what is, until the next one.
@@ -1546,7 +1616,6 @@ async function load() {
   data = next; seen = mtimeMs;
   if (!before) return;
   queue = [...queue, ...news(before, next, seconds())].slice(0, 3);
-  moves(before, next).forEach((move, i) => { if (move.wrote) wrote(shownAccounts()[i][0]); });
 }
 async function tick() {
   if (desktop?.fs) await load().then(() => { failed = false; }, () => { failed = true; });
@@ -1598,6 +1667,8 @@ function exampleData(now) {
                 codex: account(4, 1.2, five(0, 5), week(0, 6)), muse: account(5, 1.4, five(100, 2), week(73, 1.3)), antigravity: account(6, .4, five(38, 3), week(16, 5.1)) },
     recaps: { today: recap(midnight(0), now, 24, here.getHours() + 1, 1), yesterday: recap(midnight(-1), midnight(0), 24, 24, 9), week: recap(midnight(monday), now, 7, 1 - monday, 17),
               last_week: recap(midnight(monday - 7), midnight(monday), 7, 7, 33), month: recap(first, now, long, here.getDate(), 41) },
+    closed: Object.fromEntries([["claude-ultra", 4, [91, 88, 96]], ["claude-pro", 4.6, [58, 62, 88, 53, 45, 69]], ["claude-work", 2.8, [64]], ["codex", 1, [29, 60, 41]], ["muse", 5.7, [82]], ["antigravity", 1.9, [48, 30]]].map(([id, days, used]) =>
+      [id, { weeks: used.map((used_pct, n) => { const at = now - (days + n * 7) * 86400; return { at, used_pct, read_at: at - 480 }; }), busiest: new Date((now - (days + 3) * 86400) * 1000).toLocaleDateString("sv") }])),
     running: [session("claude-ultra", "Website redesign", "claude-opus-5-6", 346), session("claude-ultra", "Usage tracker", "claude-sonnet-5-6", 65),
               session("claude-pro", "Research sweep", "claude-sonnet-5-6", 12), session("antigravity", "Video notes", null, 8),
               ...[["claude-ultra", "Launch plan", 4], ["claude-ultra", "Fix the sign-in bug", 21], ["claude-pro", "Read three papers", 38], ["codex", "Second look at payments", 64], ["claude-ultra", "Newsletter draft", 95],
@@ -1642,9 +1713,10 @@ async function start() {
     if (query.has("edit")) { setEditing(true); showSlip(); }
     if (query.get("open")) { if (query.get("open") === "idle") $("idle").click(); else openAccount(query.get("open")); }
     setInterval(() => { if (screen === "home") refresh(); }, 5000);
-    const acts = [() => wrote("claude-ultra"), () => queue.push("Codex's week refilled"), () => wrote("claude-pro"), () => play(), () => queue.push("Your turn: Website redesign"), () => play()];
+    const use = id => { const [week] = data.accounts[id].limits.windows.slice(-1); week.used_pct = Math.min(99, week.used_pct + 1); refresh(); };
+    const acts = [() => use("claude-ultra"), () => queue.push("Codex's week refilled"), () => use("claude-pro"), () => play(), () => queue.push("Your turn: Website redesign"), () => play()];
     setTimeout(function next() {
-      if (!current && hoverAccount < 0 && hoverColumn < 0) { for (const s of spots) s.dryUntil = 0; acts[0](); acts.push(acts.shift()); kick(); }
+      if (!current && hoverAccount < 0 && hoverColumn < 0) { acts[0](); acts.push(acts.shift()); kick(); }
       setTimeout(next, 7000);
     }, 4000);
   }

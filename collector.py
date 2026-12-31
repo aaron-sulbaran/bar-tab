@@ -490,6 +490,29 @@ def by_hour(db, now, count=65):
     return out
 
 
+def closed(db, now, zone=None):
+    """Up to six weeks per account that are over, newest first, and the day the newest one wrote the most."""
+    out, later = {}, {}
+    for account, at, used, read_at in db.execute("select account, resets_at, used_pct, read_at from readings where window='week' order by read_at desc"):
+        if abs(later.get(account, at + 7 * 86400) - at) < 6 * 86400:
+            continue  # the tool moved this reset before it came, and the date it said last is the one that counts
+        later[account] = at
+        if at <= now and len(out.setdefault(account, [])) < 6:
+            out[account].append({"at": at, "used_pct": used, "read_at": read_at})
+    out = {account: {"weeks": weeks, "busiest": None} for account, weeks in out.items() if weeks}
+    if not out:
+        return out
+    days, first = {}, min(found["weeks"][0]["at"] for found in out.values()) - 7 * 86400
+    for account, quarter, output in db.execute("select account, ts/900, sum(output) from events where ts >= ? group by 1,2", (first,)):
+        at = out[account]["weeks"][0]["at"] if account in out else 0
+        if at - 7 * 86400 <= quarter * 900 < at:
+            day = datetime.fromtimestamp(quarter * 900, zone).date().isoformat()  # every time zone starts its day on a quarter hour
+            days.setdefault(account, {})[day] = days.get(account, {}).get(day, 0) + output
+    for account, found in days.items():
+        out[account]["busiest"] = max(found, key=found.get)
+    return out
+
+
 def recaps(db, prices, now, zone=None):
     """Day, week and month receipts, cut at local midnights and Mondays."""
     @functools.lru_cache(maxsize=None)  # a month has 3,000 quarter hours and 30,000 rows
@@ -602,7 +625,7 @@ def collect(days):
                 "accounts": {a: {"name": i["name"], "label": i["label"], "tool": i["tool"], "private": i["private"],
                                    "limits": limits.get(a) or dict(result([]), asked_at=0), "hours": hours.get(a, []),
                                    "usage": {r: v.get(a) for r, v in ranges.items()}} for a, i in ACCOUNTS.items()},
-                "recaps": recaps(db, prices, now)})
+                "recaps": recaps(db, prices, now), "closed": closed(db, now)})
         finally:
             db.close()
         return True
