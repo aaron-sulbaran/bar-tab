@@ -21,6 +21,8 @@ export const scenes = {
     [6.8, "go", "#tools [aria-label='night']", .6], [7.6, "click"], [8.3, "go", "#tools [aria-label='coral']", .5], [9, "click"], [10, "go", [470, 600], .8]] },
   days: { url: app, w: 460, h: 1000, css: on("#7f9bf0", "#27336b"), clip: { x: 0, y: 340, width: 460, height: 420 }, secs: 9, poster: 3, acts: () => [
     [.2, "go", [315, 660], .8], [2.6, "go", [230, 664], .6], [4.4, "go", [300, 662], .5], [6.4, "go", [408, 662], .6], [7.8, "go", [440, 780], .7]] },
+  tour: { url: "../app/widget.html?prefs=" + encodeURIComponent(JSON.stringify({ accounts: { antigravity: { show: false, receipt: false } }, closed: 4e9, tour: 0 })), w: 460, h: 860, css: on("#f58a72", "#6b2f26"), clip: { x: 0, y: 0, width: 460, height: 850 }, secs: 12.5, before: 3, poster: 3.4, acts: () => [
+    [.3, "go", "#lead-next", .8], [2.2, "click"], [2.9, "go", ".account >> nth=1", .6], [4.6, "go", "#lead-next", .5], [5.3, "click"], [7.3, "click"], [9.3, "click"], [11.3, "click"]] },
   back: { url: app + "screen=receipts&period=year", w: 460, h: 900, css: on("#5fc79f", "#1d4f43"), clip: { x: 0, y: 0, width: 460, height: 780 }, secs: 12, before: 4, poster: 1.6, acts: () => [
     [.2, "go", "#older", .7], [2.2, "go", "#spots [aria-label='November']", .7], [3.2, "click"], [5.4, "go", "#spots [aria-label='11/12/26']", .7], [6.4, "click"], [8.6, "go", "#older", .7], [9.5, "click"], [11, "go", [470, 860], .8]] },
   setup: { url: app + "screen=setup&first", w: 460, h: 640, css: on("#7f9bf0", "#27336b"), clip: { x: 0, y: 0, width: 460, height: 470 }, secs: 8, poster: 0, acts: () => [

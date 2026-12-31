@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 process.env.TZ = "America/Chicago";
 const html = readFileSync(new URL("../app/widget.html", import.meta.url), "utf8");
 const logic = html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
-const { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed, span, ready, spanName, stepsTo, oldest, lastDays, daySays } =
-  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed, span, ready, spanName, stepsTo, oldest, lastDays, daySays }")();
+const { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed, span, ready, spanName, stepsTo, oldest, lastDays, daySays, stops, tips } =
+  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed, span, ready, spanName, stepsTo, oldest, lastDays, daySays, stops, tips }")();
 
 // The accounts come from the file. These are the made-up ones of the tests.
 const SIX = JSON.parse(readFileSync(new URL("accounts.json", import.meta.url), "utf8")).accounts;
@@ -217,6 +217,45 @@ const tests = {
     assert.deepEqual([before.dates, before.next], ["08/01/26 to 08/31/26", "Counted since 09/03/26"]);
     assert.deepEqual([oldest({}), oldest(null)], [null, null]);
     assert.equal(receipt({ ...span("day", 3, now), accounts: {} }, "day", "Sunday").dates, "12/27/26");  // the day is its title
+  },
+  "the walkthrough only stops at what is on the tab"() {
+    setPrefs(null);
+    assert.deepEqual(stops().map(s => s.id), ["icon", "bars", "sessions", "total", "more"]);
+    setPrefs('{"show":{"sessions":false,"total":false,"hours":false}}');
+    assert.deepEqual(stops().map(s => s.id), ["icon", "bars", "more"]);
+    setPrefs('{"show":{"total":false}}');
+    assert.deepEqual(stops().map(s => s.id), ["icon", "bars", "sessions", "total", "more"], "the graph alone is a stop too");
+    setPrefs(null);
+    for (const s of stops()) {
+      assert.ok(s.name.length <= 12 && s.say.length <= 126, s.id + " is short: " + s.say.length);
+      assert.doesNotMatch(s.say, /[;\u2013\u2014]/);
+    }
+    assert.match(stops()[0].say, /Press Control Option T, or open Bar Tab again\.$/, "ways in that need no icon");
+    assert.match(stops("b")[0].say, /Control Option B/);
+    assert.match(stops("off")[0].say, /No icon there\? Open Bar Tab again\.$/);
+  },
+  "the tips speak from the person's own numbers"() {
+    const now = at("2026-12-30T14:00:00-06:00"), day = 86400;
+    const plan = (used, days, five) => ({ limits: { status: "ok", windows: [...five === undefined ? [] : [{ window: "5h", used_pct: five, resets_at: now + 7200 }], { window: "week", used_pct: used, resets_at: now + days * day }] } });
+    const data = { generated_at: now, running: [{ id: "a", account: "codex", state: "waiting", since: now - 7200, name: "x" }, { id: "b", account: "claude-work", state: "waiting", since: now - 9, name: "secret" }],
+      accounts: { "claude-ultra": plan(80, 1), "claude-pro": plan(42, 2, 30), codex: plan(5, 6.8, 0), muse: plan(20, 1, 100), "claude-work": plan(0, .5) },
+      closed: { codex: { weeks: [{ at: now - 2 * day, used_pct: 24 }] }, "claude-pro": { weeks: [{ at: now - 3 * day, used_pct: 90 }] }, "claude-work": { weeks: [{ at: now - day, used_pct: 1 }] } } };
+    setPrefs('{"accounts":{"claude-work":{"show":false}}}');
+    const got = tips(data, now);
+    // Muse has more to spare, but its 5 hours are used up. Codex has more left, but nearly its whole week to go.
+    assert.deepEqual([got.first.id, got.first.name, got.first.left], ["claude-pro", "Pro", 58]);
+    assert.equal(got.read, 0, "nothing counted yet");
+    data.accounts.codex.usage = { "7d": { output: 100, tokens: 20100 } }; data.accounts["claude-work"].usage = { "7d": { output: 1, tokens: 9e9 } };
+    assert.equal(tips(data, now).read, 200);
+    assert.deepEqual([got.over.id, got.over.left], ["codex", 76]);
+    assert.ok(!/work|secret/.test(JSON.stringify(got)), "nothing of an account that is not shown");
+    // Everybody ahead of their week: then whoever has the most left.
+    assert.equal(tips({ generated_at: now, running: [], accounts: { "claude-ultra": plan(95, 3), codex: plan(70, 6) } }, now).first.id, "codex");
+    // Nothing known, nothing claimed.
+    assert.deepEqual(tips({ generated_at: now, running: [], accounts: {} }, now), { first: null, read: 0, over: null });
+    assert.deepEqual(tips(null, now), { first: null, read: 0, over: null });
+    assert.equal(tips({ generated_at: now, running: [], accounts: { muse: plan(100, 3) } }, now).first, null, "nobody to start with");
+    setPrefs(null);
   },
   "pointing at the graph: the last 30 days, and who wrote how much on one of them"() {
     const now = at("2026-12-30T14:30:00-06:00"), day = (output, tokens = output * 200, cost = 1, unpriced = 0) => ({ output, tokens, api_cost_usd: cost, unpriced_tokens: unpriced, messages: 1 });

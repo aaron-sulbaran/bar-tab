@@ -1,3 +1,4 @@
+import ServiceManagement
 import ApplicationServices
 import UniformTypeIdentifiers
 import WebKit
@@ -23,6 +24,7 @@ extension App: WKScriptMessageHandlerWithReply {
               under?.dispatchEvent(new PointerEvent("pointerleave"));
               under?.classList.remove("pointed");
               next?.classList.add("pointed");
+              next?.dispatchEvent(new PointerEvent("pointerenter"));
               under = next;
             }
             next?.dispatchEvent(new PointerEvent("pointermove", {clientX, clientY, bubbles: true}));
@@ -41,13 +43,22 @@ extension App: WKScriptMessageHandlerWithReply {
             window: {place: p => call("place", p), size: height => call("size", height), typing: on => call("typing", on)},
             image: {copy: data => call("copy", data), save: (data, name) => call("save", {data, name}),
                     post: (data, text) => call("post", {data, text})},
-            setup: {needed: \(collector.needed), find: () => call("find"), folder: () => call("folder"),
+            app: {state: () => call("app"), set: change => call("set", change), open: what => call("open", what), pulse: () => call("pulse")},
+            setup: {needed: \(collector.needed), unread: \(collector.unread), find: () => call("find"), folder: () => call("folder"),
                     save: accounts => call("setup", accounts), progress: () => call("progress"), tools: () => call("tools")},
             paste: {allowed: () => call("allowed"), allow: () => call("allow")},
             receipt: (kind, day) => call("receipt", {kind, day})
           } : undefined};
         })()
         """
+    }
+
+    /// What the page cannot know: the switches that live in the app and in macOS.
+    private func appState() -> [String: Any] {
+        let end = paused ? pauseEnd : nil
+        return ["version": version, "login": login.rawValue, "placed": placed, "pinned": pinned, "sharing": panel.sharingType == .readOnly,
+                "key": Shortcut(settings.string(forKey: "key")).rawValue, "held": Presence.recording,
+                "paused": end == .distantFuture ? -1 : Int(end?.timeIntervalSince1970 ?? 0), "trouble": collector.trouble ?? ""]
     }
 
     /// The clipboard's count while it holds this picture, or nothing when somebody else got there first.
@@ -121,7 +132,6 @@ extension App: WKScriptMessageHandlerWithReply {
             if !panel.isVisible { frame.origin.y = area.maxY - 32 - frame.height }  // not placed yet: only its height counts
             frame = Place.resized(frame, height: CGFloat(truncating: height), in: area)
             panel.setFrame(frame, display: true, animate: false)
-            if !panel.dropped, panel.isVisible { panel.move(to: frame.origin) }
             return (frame.height, nil)
         case "typing":
             guard let on = value as? Bool else { return (nil, "Invalid typing") }
@@ -171,6 +181,22 @@ extension App: WKScriptMessageHandlerWithReply {
             else { return (nil, "Cannot count that") }
             return (object, nil)
         case "progress": return (collector.progress(), nil)
+        case "app": return (appState(), nil)
+        case "set":
+            if let on = options?["login"] as? Bool { setLogin(on) }
+            if let on = options?["pinned"] as? Bool, on != pinned { pin() }
+            if let on = options?["sharing"] as? Bool, on != (panel.sharingType == .readOnly) { share() }
+            if let key = options?["key"] as? String { settings.set(Shortcut(key).rawValue, forKey: "key"); status.listen(for: Shortcut(key)) }
+            if let choice = options?["pause"] as? String { pause(Pause(rawValue: choice)) }  // "on" is no pause
+            return (appState(), nil)
+        case "open":
+            let places = ["releases": "https://github.com/aaron-sulbaran/bar-tab/releases/latest", "problem": "https://github.com/aaron-sulbaran/bar-tab/issues/new/choose"]
+            if value as? String == "quit" { NSApp.terminate(nil); return (nil, nil) }
+            if value as? String == "login" { SMAppService.openSystemSettingsLoginItems() }
+            else if let place = (value as? String).flatMap({ places[$0] }) { NSWorkspace.shared.open(URL(string: place)!) }
+            else { return (nil, "Unknown place") }
+            closeWidget()
+        case "pulse": status.pulse()
         case "tools":
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")

@@ -5,6 +5,12 @@ private final class RunBox: @unchecked Sendable {
     private let lock = NSLock()
     private var flag = false
     var timedOut: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+    private var said = Data()
+    /// What went wrong, in the program's own words.
+    var error: String {
+        get { lock.lock(); defer { lock.unlock() }; return String(decoding: said.suffix(2000), as: UTF8.self) }
+    }
+    func hear(_ data: Data) { lock.lock(); said = data; lock.unlock() }
     func timeout() {
         guard process.isRunning else { return }
         lock.lock(); flag = true; lock.unlock()
@@ -12,7 +18,7 @@ private final class RunBox: @unchecked Sendable {
     }
 }
 
-struct RunResult: Sendable { let data: Data, status: Int32, timedOut: Bool }
+struct RunResult: Sendable { let data: Data, status: Int32, timedOut: Bool, error: String }
 
 final class Collector: @unchecked Sendable {
     let dataFolder: String
@@ -22,6 +28,9 @@ final class Collector: @unchecked Sendable {
     private var last: Date?
     private var python: String?
     private var again = false, stopped = false
+    private var problem: String?
+    /// Why nothing is counted, until a count works again.
+    var trouble: String? { lock.lock(); defer { lock.unlock() }; return problem }
 
     init() {
         dataFolder = ProcessInfo.processInfo.environment["AGENT_USAGE_DATA"]
@@ -34,6 +43,8 @@ final class Collector: @unchecked Sendable {
             || files.fileExists(atPath: dataFolder + "/usage.json")
     }
     var needed: Bool { !configured }
+    /// Set up, but the first reading never ended.
+    var unread: Bool { configured && !FileManager.default.fileExists(atPath: dataFolder + "/usage.json") }
     var lastAttempt: Date? { lock.lock(); defer { lock.unlock() }; return last }
 
     private func hasTools() -> Bool {
@@ -89,11 +100,13 @@ final class Collector: @unchecked Sendable {
         process.environment = environment()
         process.qualityOfService = .utility
         process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
+        let wrong = Pipe(), heard = DispatchSemaphore(value: 0)
+        process.standardError = wrong
         process.standardInput = inp
         lock.lock(); processes.append(process); lock.unlock()
         defer { lock.lock(); processes.removeAll { $0 === process }; lock.unlock() }
         do { try process.run() } catch { return nil }
+        DispatchQueue.global(qos: .utility).async { box.hear(wrong.fileHandleForReading.readDataToEndOfFile()); heard.signal() }
         let writer = inp.fileHandleForWriting
         if let input {
             DispatchQueue.global(qos: .utility).async { try? writer.write(contentsOf: input); try? writer.close() }
@@ -103,7 +116,8 @@ final class Collector: @unchecked Sendable {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
         killer.cancel()
-        return RunResult(data: data, status: process.terminationStatus, timedOut: box.timedOut)
+        _ = heard.wait(timeout: .now() + 1)
+        return RunResult(data: data, status: process.terminationStatus, timedOut: box.timedOut, error: box.error)
     }
 
     /// One older receipt, counted when somebody asks for it. The collector checks both words.
@@ -157,9 +171,11 @@ final class Collector: @unchecked Sendable {
         DispatchQueue.global(qos: .utility).async {
             while true {
                 self.lock.lock(); let saved = self.again; self.again = false; self.lock.unlock()
-                let busy = self.runSync(["collect"], timeout: 1800)?.status == 3
+                let result = self.runSync(["collect"], timeout: 1800), busy = result?.status == 3
+                let words = result?.status == 0 || busy ? nil : Trouble.words(python: self.pythonPath() != nil, error: result?.error ?? "")
                 if saved, busy { Thread.sleep(forTimeInterval: 1) }
                 self.lock.lock()
+                if !busy, !self.stopped { self.problem = words }
                 if saved, busy { self.again = true }
                 if !self.again || self.stopped { self.collecting = false; self.lock.unlock(); return }
                 self.lock.unlock()

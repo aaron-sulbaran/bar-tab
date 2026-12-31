@@ -581,7 +581,7 @@ function setSessions(shown) {
     if (known.size && !known.has(row.id) && !still.matches) { line.classList.add("new"); setTimeout(() => line.classList.remove("new"), 1400); }
   }
   shown.rows.forEach(row => known.add(row.id));
-  if (!rows.length) add($("rows"), "div", "quiet", data ? picked ? "Not working now" : "Nobody is working" : failed ? "Cannot read usage.json" : "");
+  if (!rows.length) add($("rows"), "div", "quiet", data ? picked ? "Not working now" : "Nobody is working" : failed ? mac?.trouble || "Still reading the logs" : "");
   $("more").textContent = rows.length > 3 && rows.length !== Math.min(most, rows.length) ? rows.length - most + " more" : everyRow && rows.length > 3 ? "Fewer" : "";
   $("idle").firstChild.textContent = resting.length + " idle";
   $("idle").disabled = !resting.length; $("idle").lastChild.hidden = !resting.length;
@@ -612,6 +612,8 @@ function refresh() {
   tabs = shown.accounts;
   setSpots();
   if (screen === "home") {
+    $("trouble").hidden = !(shown.late && mac?.trouble); $("trouble").textContent = mac?.trouble || "";
+    setLead();
     $("when").textContent = shown.late || clock(now);  // an old number must not stand under a new time
     $("working").textContent = shown.working + " working";
     const lying = lyingNow();
@@ -638,10 +640,11 @@ function go(name) {
   screen = name;
   closeDays();
   if (document.activeElement) document.activeElement.blur();
-  for (const id of ["home", "receipts", "settings", "setup"]) $(id).hidden = id !== name;
+  for (const id of ["home", "receipts", "settings", "setup", "guide"]) $(id).hidden = id !== name;
   builtFor = "";
-  if (name === "settings") buildSettings(); else if (mini) { mini = null; $("settings").replaceChildren(); }
-  if (name === "setup" && setup.stage !== "read") findAgents();
+  mini = null; $("settings").replaceChildren(); $("guide").replaceChildren();
+  if (name === "settings") buildSettings(); else if (name === "guide") buildGuide();
+  if (name === "setup") { if (setup.stage === "read" || setup.stage === "place") { buildSetup(); fit(); } else findAgents(); }
   refresh();
   if (name === "receipts") turnTo(period.kind, period.back);
 }
@@ -651,9 +654,10 @@ $("sum").onclick = () => { range = (range + 1) % RANGES.length; setTotal(); if (
 let ended = null;
 $("to-receipts").onclick = () => { if (ended) period = { kind: "closed", back: 0 }; openReceipts(picked || ended?.id || null); };
 $("to-settings").onclick = () => go("settings");
+$("to-guide").onclick = () => { leaf = "where"; go("guide"); };
 addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  if (screen !== "home") { if (!first) go("home"); } else if (picked) openAccount(null); else if (idleOpen) $("idle").click();
+  if (screen !== "home") { if (!first) go("home"); } else if (prefs.tour >= 0) walkTo(-1); else if (picked) openAccount(null); else if (idleOpen) $("idle").click();
 });
 // The title hangs a new roll: the next color of paper runs down over the old one.
 $("title").onclick = () => {
@@ -962,11 +966,17 @@ const LABELS = { resets: "Reset times", five: "5 hours", sessions: "Sessions", t
 const EVENTS = { low: "Running low", back: "Refilled", turn: "Your turn", done: "Finished" };
 let page = "look";
 const REAL = "button:not(.mini *), input";  // not the ones in the small picture of the tab
-// The few controls every screen shares. `again` builds the screen anew after a choice; what had the keyboard keeps it.
+// Builds a screen anew, and what had the keyboard keeps it.
+function anew(box, build) {
+  const at = [...box.querySelectorAll(REAL)].indexOf(document.activeElement);
+  build(); fit();
+  box.querySelectorAll(REAL)[at]?.focus({ preventScroll: true });
+}
+// The few controls every screen shares. `again` builds the screen anew after a choice.
 function controls(box, again) {
-  const renew = () => { const at = [...box.querySelectorAll(REAL)].indexOf(document.activeElement); again(); fit(); settled = clicked; box.querySelectorAll(REAL)[at]?.focus({ preventScroll: true }); };
+  const renew = () => anew(box, () => { again(); settled = clicked; });
   const kit = {
-    rule(text) { const line = add(box, "div", "fh"); add(line, "span", "", text); add(line, "i"); },
+    rule(text) { const line = add(box, "div", "fh"); add(line, "span", "", text); add(line, "i"); return line; },
     pick(parent, options, now, choose, className = "", spoken = "") {
       const row = add(parent, "div", "pick " + className);
       if (spoken) { row.setAttribute("role", "group"); row.setAttribute("aria-label", spoken); }
@@ -974,7 +984,7 @@ function controls(box, again) {
         const button = add(row, "button", "", label);
         button.setAttribute("aria-pressed", String(value === now));
         button.onclick = () => { choose(value); renew(); };
-        if (className !== "pages") tryOut(button, () => choose(value));
+        if (!className.startsWith("pages")) tryOut(button, () => choose(value));
       }
       return row;
     },
@@ -986,6 +996,7 @@ function controls(box, again) {
       if (spoken) button.setAttribute("aria-label", spoken);
       button.onclick = () => { choose(!on); renew(); };
       tryOut(button, () => choose(!on));
+      return button;
     },
     field(parent, value, most, label, choose, plain) {
       const input = add(parent, "input", plain ? "plain" : "");
@@ -1004,12 +1015,123 @@ function controls(box, again) {
   };
   return kit;
 }
+// ---- the app itself: what lives in macOS and not on the page ----
+
+const appKit = () => desktop?.app || (desktop ? null : exampleApp);
+let mac = null;
+// Asked again whenever a screen shows it, because it can change behind its back, in System Settings or with a right-click.
+async function askApp(change) {
+  const got = await attempt(() => change ? appKit().set(change) : appKit().state());
+  if (!got || mac && Object.keys(got).every(key => got[key] === mac[key])) return;  // never by their order, the app sends them in any
+  mac = got;
+  if (screen === "home") refresh();
+  else if ((screen === "settings" || screen === "guide") && document.activeElement?.tagName !== "INPUT") anew($(screen), screen === "guide" ? buildGuide : buildSettings);
+}
+function buildApp(box, { rule, check, pick }) {
+  const now = mac || {}, blocked = now.login === "blocked";
+  rule("On this Mac");
+  check(box, "Open when my Mac starts", now.login === "on", on => askApp({ login: on }), "", blocked || now.placed === false);
+  if (blocked) { const line = add(box, "div", "r"); add(line, "span", "q", "It is switched off in System Settings"); add(line, "button", "plain-link", "Open").onclick = () => attempt(() => appKit().open("login")); }
+  else if (now.placed === false) add(box, "p", "q", "Move Bar Tab to your Applications folder first");
+  check(box, "Pin the tab to the desktop", !!now.pinned, on => askApp({ pinned: on }));
+  check(box, "Show it in screen recordings", !!now.sharing, on => askApp({ sharing: on }));
+  rule("Open the tab with");
+  pick(box, [["t", "Ctrl Opt T"], ["b", "Ctrl Opt B"], ["off", "Only the icon"]], now.key || "t", key => askApp({ key }), "pages", "Shortcut");
+  rule("Bar Tab " + (now.version || "")).style.marginTop = "16px";
+  const line = add(box, "div", "pick notes");
+  for (const [what, label] of [["releases", "See the newest"], ["problem", "Report a problem"], ["quit", "Quit"]]) add(line, "button", "", label).onclick = () => attempt(() => appKit().open(what));
+}
+// Whether notes come at all, above the choice of which.
+function buildPause(box, { pick }) {
+  const until = mac?.paused || 0;
+  pick(box, [["on", "On"], ["hour", "Off 1 hour"], ["tomorrow", "Off today"], ["forever", "Off"]], until < 0 ? "forever" : until ? "" : "on", choice => askApp({ pause: choice }), "pages notes", "Notifications");
+  const said = until > 0 ? "Off until " + dayTime(until, seconds(), true) : mac?.held ? "They wait while your microphone or camera is on" : "";
+  if (said) add(box, "p", "q", said).style.margin = "4px 0 0";
+}
+
+// ---- the walkthrough and the guide ----
+
+// The stop is kept in the preferences, so it goes on where it was when the tab closed in between.
+function walkTo(stop) {
+  change({ tour: stop >= 0 && stop < stops().length ? stop : undefined });
+  if (stop === 0) attempt(() => appKit().pulse());  // the icon it speaks of blinks
+}
+function setLead() {
+  const list = stops(mac?.key), at = Math.min(prefs.tour, list.length - 1), home = $("home"), stop = list[at];
+  $("lead").hidden = !stop; home.classList.toggle("led", !!stop);
+  if (!stop) return void delete home.dataset.lit;
+  if (home.dataset.lit === stop.id && $("lead-say").textContent === stop.say && $("lead-at").childElementCount === list.length) return;
+  home.dataset.lit = stop.id;
+  $("lead-icon").hidden = stop.id !== "icon"; drawSmall($("lead-icon"));
+  $("lead-name").textContent = stop.name; $("lead-say").textContent = stop.say;
+  const dots = $("lead-at");
+  if (dots.childElementCount !== list.length) { dots.replaceChildren(); list.forEach((one, i) => { const dot = add(dots, "button"); add(dot, "i"); dot.onclick = () => walkTo(i); }); }
+  [...dots.children].forEach((dot, i) => { dot.setAttribute("aria-label", `${i + 1} of ${list.length}, ${list[i].name}`); dot.toggleAttribute("aria-current", i === at); dot.firstChild.className = i <= at ? "done" : ""; });
+  $("lead-next").textContent = at === list.length - 1 ? "Done" : "Next";
+  $("lead-skip").style.visibility = at === list.length - 1 ? "hidden" : "";
+}
+$("lead-next").onclick = () => walkTo(Math.min(prefs.tour, stops().length - 1) + 1);
+$("lead-skip").onclick = () => walkTo(-1);
+
+// The menu bar icon, as the app draws it.
+function drawSmall(box) {
+  box.replaceChildren();
+  for (const tab of tabs.length ? tabs : [{ week: 60 }, { week: 90 }, { week: 30 }]) add(box, "b").style.setProperty("--left", (tab.week ?? 100) + "%");
+}
+let leaf = "where", stopped = "icon";
+function buildGuide() {
+  const box = $("guide");
+  box.replaceChildren();
+  const top = add(box, "div", "top"), back = add(top, "button", "back", "Back"), kit = controls(box, buildGuide);
+  back.style.marginLeft = "-8px"; back.onclick = () => go("home");
+  add(top, "h2", "", "Guide");
+  kit.pick(box, [["where", "What's where"], ["tips", "Tips"]], leaf, value => { leaf = value; }, "pages");
+  mini = null; askApp();
+  if (leaf === "where") buildWhere(box); else buildTips(box, kit);
+}
+// The small tab beside the names: pointing at a name lights its part, and a click keeps it lit.
+function buildWhere(box) {
+  const look = add(box, "div", "look"), small = add(look, "button", "mini"), side = add(look, "div", "side"), list = stops(mac?.key);
+  small.setAttribute("aria-label", "The tab"); small.onclick = () => go("home");
+  if (!list.some(s => s.id === stopped)) stopped = "icon";
+  const names = add(side, "div", "stops"), say = add(side, "p");
+  mini = small; drawMini();
+  const bar = document.createElement("div"); bar.className = "top-bar"; small.prepend(bar);
+  add(bar, "u"); drawSmall(add(bar, "span")); add(bar, "u"); add(bar, "u");
+  const light = id => {
+    say.textContent = list.find(s => s.id === id).say;
+    small.querySelector("#home").dataset.lit = id; bar.classList.toggle("on", id === "icon");
+    for (const button of names.children) button.setAttribute("aria-pressed", String(button.dataset.stop === id));
+  };
+  for (const stop of list) {
+    const button = add(names, "button", "", stop.name); button.dataset.stop = stop.id;
+    button.onpointerenter = button.onfocus = () => light(stop.id);
+    button.onpointerleave = button.onblur = () => light(stopped);
+    button.onclick = () => { stopped = stop.id; light(stop.id); };
+  }
+  light(stopped);
+  const walk = add(box, "button", "wide main", "Show me around"); walk.onclick = () => { go("home"); walkTo(0); };
+}
+function buildTips(box, { rule, check }) {
+  const got = tips(data, seconds()), turn = prefs.messages.turn;
+  const tip = (when, words) => { rule(when); const one = add(box, "div", "tipped"); add(one, "p", "", words); return one; };
+  const live = (one, name, value, open) => { const line = add(one, "button", "live"); add(line, "span", "", name); add(line, "span", "", value); line.onclick = open; line.classList.add("opens"); };
+  const start = tip("Before you start", "Begin with the plan that has the most left for the days until it refills.");
+  if (got.first) live(start, got.first.name, got.first.left + "% left" + (got.first.until ? ", refills " + got.first.until : ""), () => { go("home"); if (picked !== got.first.id) openAccount(got.first.id); });
+  const last = tip("To make it last", "Start a new chat for a new job. Every step reads the whole chat again.");
+  if (got.read) live(last, "In 7 days", number(got.read) + " tokens read for each written", () => { go("home"); if (picked) openAccount(null); while (RANGES[range][0] !== "7d") $("sum").click(); });
+  const wait = tip("While they work", "Let a notification tell you when it's your turn, so nobody waits.");
+  check(wait, EVENTS.turn, turn.on, on => changeIn("messages", "turn", { on }));
+  const over = tip("When a week ends", got.over ? "What's left over is lost. This plan had the most, so give it more to do." : "What's left over is lost. Closed, under Receipts, shows which plan had room.");
+  if (got.over) live(over, got.over.name, got.over.left + "% left over last week", () => { period = { kind: "closed", back: 0 }; openReceipts(got.over.id); });
+}
+
 // The home screen as a small picture: the real one, drawn unseen with other choices and copied. Nothing in it moves.
 let trying = false, mini = null;
 function drawMini(choose) {
   if (!mini?.isConnected) return;
   const before = { raw, picked, idleOpen, everyRow, hoverAccount, folding, screen, fillAt, chads }, unseen = Object.fromEntries(spots.map(({ id, shown, met, stepAt }) => [id, { shown, met, stepAt }])), home = $("home"), shut = $("detail").hidden, now = performance.now();
-  trying = true; folding = 1; picked = null; idleOpen = everyRow = false; hoverAccount = -1; screen = "home"; builtFor = rowsFor = "";
+  trying = true; raw = { ...raw, tour: undefined }; setPrefs(JSON.stringify(raw)); folding = 1; picked = null; idleOpen = everyRow = false; hoverAccount = -1; screen = "home"; builtFor = rowsFor = "";
   $("detail").hidden = true; home.hidden = false; home.classList.add("unseen");
   if (choose) choose(); else refresh();
   for (const s of spots) s.shown = s.target;
@@ -1045,7 +1167,8 @@ function buildSettings() {
   back.style.marginLeft = "-8px"; back.onclick = () => go("home");
   add(top, "h2", "", "Settings");
   const { rule, pick, check, field, rolls } = controls(box, buildSettings);
-  pick(box, [["look", "Look"], ["accounts", "Accounts"], ["words", "Words"]], page, value => { page = value; }, "pages");
+  pick(box, [["look", "Look"], ["accounts", "Accounts"], ["words", "Words"], ["app", "App"]], page, value => { page = value; }, "pages");
+  if (page === "app" || page === "words") askApp();
   if (page === "look") {
     const look = add(box, "div", "look"), small = add(look, "button", "mini"), side = add(look, "div", "side");
     small.setAttribute("aria-label", "How it looks, back to the tab"); small.onclick = () => go("home");
@@ -1077,8 +1200,10 @@ function buildSettings() {
       add(box, "p", "small", (more ? "Older logs are still being read. " : "") + "It takes " + megabytes(size) + " on this Mac, and stays when a tool deletes its logs.");
     }
     if (setupKit()) { const find = add(box, "button", "plain-link", "Find agents on this Mac"); find.onclick = () => go("setup"); }
-  } else {
-    rule("Messages");
+  } else if (page === "app") buildApp(box, { rule, check, pick });
+  else {
+    rule("Notifications");
+    buildPause(box, { pick });
     for (const [kind, label] of Object.entries(EVENTS)) {
       const own = prefs.messages[kind];
       check(box, label, own.on, on => changeIn("messages", kind, { on }));
@@ -1113,6 +1238,12 @@ function buildSetup() {
   const top = add(box, "div", "top");
   if (!first && setup.stage !== "read") { const back = add(top, "button", "back", "Back"); back.style.marginLeft = "-8px"; back.onclick = () => { page = "accounts"; go("settings"); }; }
   add(top, "h2", "", first ? "Open a tab" : "Agents");
+  if (setup.stage === "place") {  // opened from the disk image or from Downloads
+    add(box, "p", "", "Bar Tab isn't in your Applications folder yet. Drag it there first, then open it from there.");
+    const quit = add(box, "button", "wide main", "Quit, I'll drag it over"); quit.onclick = () => attempt(() => appKit().open("quit"));
+    const on = add(box, "button", "plain-link", "Go on without"); on.style.marginTop = "6px"; on.onclick = findAgents;
+    return;
+  }
   if (setup.stage === "find") {
     const line = add(box, "div", "looking"), mark = add(line, "canvas", "mark"); mark.width = mark.height = 33; mark.dataset.busy = "";
     add(line, "span", "", "Looking for agents on this Mac");
@@ -1125,7 +1256,7 @@ function buildSetup() {
       const look = add(box, "button", "plain-link", "I have them now"); look.onclick = findAgents;
       return;
     }
-    add(box, "p", "", setup.failed ? "The search did not work. Try it again." : setup.found.length ? "These agents keep logs on this Mac. Which ones go on your tab?" : "No agent has kept logs on this Mac yet. Use one for a moment, then look again.");
+    add(box, "p", "", setup.failed ? "The search did not work. Try it again." : setup.found.length ? (first ? "Bar Tab shows what's left of your AI plans. " : "") + "These agents keep logs on this Mac. Which ones go on your tab?" : "No agent has kept logs on this Mac yet. Use one for a moment, then look again.");
     setup.found.forEach(a => {
       const row = add(box, "div", "who");
       check(row, "", a.on, on => { a.on = on; }, "Use " + a.label);
@@ -1145,7 +1276,7 @@ function buildSetup() {
     const some = setup.found.some(a => a.on), open = add(box, "button", "wide main", first ? "Open the tab" : "Use these");
     open.disabled = !some;
     open.onclick = saveAgents;
-    if (first) add(box, "p", "q small", "Bar Tab only reads. Your numbers stay on this Mac.").style.cssText = "margin:10px 0 2px;text-align:center";
+    if (first) add(box, "p", "q small", "It only reads, and uses up none of your plans. Your numbers stay on this Mac.").style.cssText = "margin:10px 0 2px;text-align:center";
     return;
   }
   rule("Reading the logs");
@@ -1153,9 +1284,16 @@ function buildSetup() {
   const said = add(box, "div", "r q"); said.style.margin = "8px 0 4px"; add(said, "span").id = "read-what"; add(said, "span").id = "read-much";
   rule("Meanwhile, how it looks");
   pick(box, [["glance", "Glance"], ["regular", "Regular"], ["full", "Full"]], amount(prefs.show), showAmount);
-  const papers = add(box, "div"); papers.style.margin = "8px 0 14px"; rolls(papers, prefs.paper, value => change({ paper: value }));
+  const papers = add(box, "div"); papers.style.margin = "8px 0 10px"; rolls(papers, prefs.paper, value => change({ paper: value }));
+  if (first && mac?.placed === false) add(box, "p", "", "Move Bar Tab to your Applications folder when you're done here, so it's back after a restart.");
+  else if (first) check(box, "Open when my Mac starts", setup.login !== false, on => { setup.login = on; askApp({ login: on }); }).style.marginBottom = "12px";
   const open = add(box, "button", "wide main", "Open"); open.id = "read-done"; open.disabled = true;
-  open.onclick = () => { first = false; builtFor = rowsFor = ""; go("home"); feed(); };
+  open.onclick = () => {
+    if (first && mac?.placed !== false) askApp({ login: setup.login !== false });
+    setup = { stage: "find", found: [], python: true }; first = false; builtFor = rowsFor = "";
+    go("home"); feed();
+    if (prefs.tour === 0) walkTo(0);
+  };
   showReading();
 }
 let reading = null;
@@ -1165,8 +1303,8 @@ function showReading() {
   const x = canvas.getContext("2d"), lit = reading.ready ? 100 : Math.min(99, reading.total ? reading.done / reading.total * 100 | 0 : 0);
   x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, W, 44);
   for (let k = 0; k < 100; k++) { const [px, py, pw, ph] = punch({ x: 0, y: 0, w: W, h: 44 }, true, k); x.fillStyle = k < lit ? colors.ink : colors.pale; x.fillRect(px, py, pw, ph); }
-  $("read-what").textContent = reading.ready ? "All read" : reading.total && reading.done >= reading.total ? "Asking for the limits" : "Newest 30 days";
-  $("read-much").textContent = reading.total ? number(reading.done) + " of " + number(reading.total) : "";
+  $("read-what").textContent = reading.ready ? "All read" : mac?.trouble ? mac.trouble : reading.total && reading.done >= reading.total ? "Asking for the limits" : "Newest 30 days";
+  $("read-much").textContent = reading.total ? number(reading.done) + " of " + number(reading.total) + " logs" : "";
   $("read-done").disabled = !reading.ready;
 }
 async function saveAgents() {
@@ -1174,12 +1312,17 @@ async function saveAgents() {
   setup.stage = "read"; reading = { done: 0, total: 0 };
   buildSetup(); fit();
   try { await setupKit().save(chosen); } catch (error) { setup.stage = "pick"; setup.said = "That was not saved: " + String(error?.message || error).toLowerCase(); reading = null; buildSetup(); return fit(); }
+  if (first) change({ tour: 0 });  // kept from here on, also when somebody quits before it is all read
+  await readOn(from, chosen.map(a => a.id).join());
+}
+// Waits for the first count and shows how far it is.
+async function readOn(from, ids) {
   while (!reading.ready && screen === "setup") {
     await new Promise(done => setTimeout(done, 400));
     const step = await attempt(() => setupKit().progress());
     if (step) Object.assign(reading, step);
     if (desktop) await attempt(load);
-    reading.ready = desktop ? !!data && data.generated_at >= Math.floor(from) && Object.keys(data.accounts).join() === chosen.map(a => a.id).join() : reading.done >= reading.total;
+    reading.ready = desktop ? !!data && data.generated_at >= Math.floor(from) && (!ids || Object.keys(data.accounts).join() === ids) : reading.done >= reading.total;
     refresh(); showReading();
   }
 }
@@ -1207,6 +1350,9 @@ function opened() {
   if (performance.now() > nextShow) planShow();
   tick();
   feed();
+  if (screen === "setup" && setup.stage === "pick" && !setup.python) findAgents();  // Apple's tools may be there by now
+  if (prefs.tour >= 0) askApp();  // the shortcut it names may be another one
+  if (prefs.tour === 0 && screen === "home") attempt(() => appKit().pulse());
 }
 async function probe() {
   return { receipt: await attempt(() => desktop.receipt("month", "2020-02-10")), refused: await attempt(() => desktop.receipt("decade", "2020-02-10")) === undefined, names: tabs.map(a => a.name), weeks: tabs.map(a => a.week), rows: [...document.querySelectorAll("#rows .session b")].map(b => b.textContent),
@@ -1225,6 +1371,7 @@ async function load() {
 }
 async function tick() {
   if (desktop?.fs) await load().then(() => { failed = false; }, () => { failed = true; });
+  if (!hidden() && (failed || seconds() - (data?.generated_at || 0) > 300)) await askApp(); else if (mac?.trouble) mac.trouble = "";
   if (screen === "home" || !sized) refresh();
   tellTime();
   await fitting;
@@ -1304,6 +1451,11 @@ function exampleData(now) {
   }
   return everything;
 }
+const exampleApp = {
+  now: { version: "1.4", login: "on", placed: true, pinned: false, sharing: false, key: "t", held: false, paused: 0, trouble: "" },
+  state: async () => ({ ...exampleApp.now }), open: async () => null, pulse: async () => null,
+  set: async ({ login, pause, ...rest }) => { Object.assign(exampleApp.now, rest, login === undefined ? {} : { login: login ? "on" : "off" }, pause ? { paused: { hour: seconds() + 3600, tomorrow: seconds() + 6e4, forever: -1 }[pause] || 0 } : {}); return { ...exampleApp.now }; },
+};
 const exampleSetup = {
   find: async () => ({ python: true, accounts: [["claude", "Claude", "Claude Code", 1204, 0], ["claude-side", "Side", "Claude Side", 86, 1], ["codex", "Codex", "Codex", 311, 0], ["muse", "Muse", "Muse Code", 47, 5]]
     .map(([id, name, label, logs, days]) => ({ id, name, label, logs, last: seconds() - days * 86400, home: "." + id, tool: "claude" })) }),
@@ -1323,7 +1475,9 @@ async function start() {
     setPrefs(desktop.prefs?.text);
     $("root").addEventListener("contextmenu", showMenu);
     first = !!desktop.setup?.needed;
-    if (first) go("setup"); else readColors();  // the first reading decides how tall the card is
+    if (first || desktop.setup?.unread) await askApp();
+    if (desktop.setup?.unread) { first = true; setup.stage = "read"; reading = { done: 0, total: 0 }; go("setup"); readOn(0); }
+    else if (first) { if (mac?.placed === false) setup.stage = "place"; go("setup"); } else readColors();  // the first reading decides how tall the card is
     tick();
     setInterval(tick, 5000);
   } else {

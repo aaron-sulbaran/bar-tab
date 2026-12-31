@@ -101,7 +101,7 @@ final class Panel: Overlay {
             ?? settings.string(forKey: "origin").map(NSPointFromString).map { NSPoint(x: $0.x, y: $0.y + 706) }
         let old = top.map { NSPoint(x: $0.x, y: $0.y - frame.height) }
         let screens = NSScreen.screens.map(\.visibleFrame)
-        if let origin = Place.restored(old, size: frame.size, screens: screens) { move(to: origin) }
+        if let origin = Place.restored(old, size: frame.size, screens: screens) { setFrameOrigin(origin) }  // only a person moves it for good: its screen may come back
     }
     func move(to origin: NSPoint) {
         setFrameOrigin(origin)

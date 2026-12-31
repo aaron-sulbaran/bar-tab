@@ -166,7 +166,7 @@ def folder_of(pid, run):
 
 
 def exec_runs(run, now_seconds):
-    found = matching_processes(run(["ps", "-axo", "pid=,ppid=,etime=,command="]))
+    found = matching_processes(run(["ps", "-xo", "pid=,ppid=,etime=,command="]))
     first = {}
     for account, info in ACCOUNTS.items():
         first.setdefault(info["tool"], account)

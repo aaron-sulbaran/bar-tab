@@ -18,19 +18,34 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var menuOpen = false
     var selected: [Int]?
     var note: NotePanel?
+    private var byHand = false
+    private let launched = Date()
     private var ready = false, away = false, idleTicks = 0
     private var inbox = Inbox(), asked = 0
     private var timer: Timer?
     private var asleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
     private var locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
 
+    /// Opened by hand while it runs, for example because its icon has no room in the menu bar.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        let atLogin = Date().timeIntervalSince(launched) < 10 && ProcessInfo.processInfo.systemUptime < 180  // macOS opened it twice
+        if !panel.dropped, !atLogin { toggle() }
+        return false
+    }
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if canLogin {  // the copy opened last stays, so an update takes over from the old one
+            for other in NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+            where other != .current && (other.launchDate ?? .distantPast) < (NSRunningApplication.current.launchDate ?? launched) { other.terminate() }
+            let event = NSAppleEventManager.shared().currentAppleEvent
+            byHand = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue != keyAELaunchedAsLogInItem
+                && !CommandLine.arguments.contains("--at-login")
+                && ProcessInfo.processInfo.systemUptime > 180  // macOS may also bring back what was open before a restart
+        }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = suite == nil ? .default() : .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "desktop")
-        config.userContentController.addUserScript(WKUserScript(source: bridgeScript,
-            injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        addBridge(config.userContentController)
 
         web = WidgetView(frame: NSRect(x: 0, y: 0, width: 460, height: 706), configuration: config)
         web.underPageBackgroundColor = .clear; web.setValue(false, forKey: "drawsBackground")
@@ -183,13 +198,25 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                  decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
         decisionHandler(action.targetFrame?.isMainFrame == true && action.request.url == page ? .allow : .cancel)
     }
+    private func addBridge(_ controller: WKUserContentController) {
+        controller.removeAllUserScripts()
+        controller.addUserScript(WKUserScript(source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+    /// The page starts over with the settings as they are now, not as they were when the app opened.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        ready = false
+        addBridge(web.configuration.userContentController)
+        web.loadFileURL(page, allowingReadAccessTo: page)
+    }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         web.evaluateJavaScript("resting = \(away)")
         if panel.dropped { drop() }
         else if probing && !pinned { toggle() }
-        else if collector.needed && !probing { toggle() }
+        else if (collector.needed || collector.unread) && !probing { toggle() }
         else if pinned { wallpaper(); if probing { probe() } }
+        else if byHand { toggle() }
+        byHand = false
     }
 
     private func probe() {
@@ -226,6 +253,8 @@ signal(SIGPIPE, SIG_IGN)  // a child that ends early must not take the app with 
 if CommandLine.arguments.contains("--find") {
     guard let found = Collector().findSync() else { print("The search did not work"); exit(1) }
     print(String(decoding: found, as: UTF8.self))
+} else if CommandLine.arguments.contains("--login") {  // for whoever wonders why it does not open after a restart
+    print([.on: "on", .blocked: "switched off in System Settings"][LoginItem.state] ?? "off")
 } else {
     let application = NSApplication.shared
     let delegate = App()

@@ -135,7 +135,7 @@ enum Bars {
     }
 }
 
-enum Pause {
+enum Pause: String {
     case hour, tomorrow, forever
     func end(from now: Date, _ clock: Calendar) -> Date {
         switch self {
@@ -149,9 +149,49 @@ enum Pause {
 enum Fresh {
     static func due(age: Int?, configured: Bool, resting: Bool, sinceLast: Int) -> Bool {
         guard configured, sinceLast >= 55 else { return false }
-        guard let age else { return true }
+        guard let age, age >= 0 else { return true }  // below zero: the clock was set back
         return age > (resting ? 600 : 90)
     }
+}
+
+enum Login {
+    enum State: String { case on, off, blocked }  // blocked: switched off in System Settings
+    enum Step { case none, register, keep, forget }
+    /// The second way to open at login: a launch agent, for when macOS refuses the first one (see setLogin).
+    static let label = "com.aaronsulbaran.bar-tab.login"
+    static func agent(_ path: String) -> [String: Any] {
+        ["Label": label, "ProgramArguments": ["/usr/bin/open", path, "--args", "--at-login"], "RunAtLoad": true, "LimitLoadToSessionType": "Aqua",
+         "AssociatedBundleIdentifiers": ["com.aaronsulbaran.bar-tab"]]
+    }
+    static func opens(_ agent: [String: Any]?, _ path: String) -> Bool { (agent?["ProgramArguments"] as? [String])?.dropFirst().first == path }
+    /// `removed`: macOS knew the app at login once, and does not any more.
+    static func step(wish: Bool?, state: State, updated: Bool, placed: Bool, setUp: Bool, removed: Bool = false) -> Step {
+        if state == .on { return wish == true ? .none : .keep }
+        if state == .blocked { return wish == false ? .none : .forget }  // their no counts for every later version too
+        guard placed else { return .none }
+        switch wish {
+        case nil: return removed ? .forget : setUp ? .register : .none
+        case true?: return updated ? .register : .forget
+        case false?: return .none
+        }
+    }
+    /// A path outside Applications may be gone tomorrow, or be the copy macOS runs a downloaded app from.
+    static func placed(_ path: String, in folders: [String]) -> Bool { folders.contains { path.hasPrefix($0 + "/") } }
+}
+
+enum Trouble {
+    static func words(python: Bool, error: String) -> String {
+        if !python { return "Python is gone from this Mac, so nothing is counted" }
+        if error.contains("disk is full") || error.contains("No space left") { return "The disk is full, so nothing is counted" }
+        if error.contains("malformed") || error.contains("not a database") { return "The saved counts are damaged, so nothing is counted" }
+        if error.contains("accounts.json cannot be used") { return "The list of agents is damaged. Choose them again in Settings" }
+        return "The last count failed. Bar Tab tries again every minute"
+    }
+}
+
+enum Shortcut: String {
+    case t, b, off
+    init(_ text: String?) { self = text.flatMap(Shortcut.init(rawValue:)) ?? .t }
 }
 
 enum Python {

@@ -35,6 +35,7 @@ function whole(saved) {
     [kind, { on: from.messages?.[kind]?.on !== false, text: text(from.messages?.[kind]?.text, "", 80).trim() || words }]));
   out.shows = from.shows !== false;
   out.closed = Number.isFinite(from.closed) ? from.closed : 0;  // the last closed tab that was opened
+  out.tour = Number.isInteger(from.tour) && from.tour >= 0 ? from.tour : -1;  // the stop of the walkthrough, -1 when there is none
   out.signoff = text(from.signoff, "Thank you, come again", 34);
   out.post = text(from.post, "My tab with my AI agents", 200);
   out.paste = from.paste === true;  // asked once whether the app may paste the picture into X
@@ -303,6 +304,35 @@ function closing(data, now, only = null) {
     ...own && { weeks: own.weeks.map(weekLeft).reverse(), busiest: own.busiest ? DAYS[new Date(own.busiest + "T12:00").getDay()] : "", read: weekLeft(last).most ? until(last.at, last.read_at) + " before the end" : "" },
   };
 }
+// ---- the walkthrough and the tips ----
+
+// What there is on the tab, in the order it is shown around. A part that is switched off is no stop.
+const STOPS = [
+  ["icon", "The icon", "It's up in your menu bar, one small bar for each plan. No icon there? {key}open Bar Tab again."],
+  ["bars", "The bars", "What's left of each plan's week. Point at one for when it refills, click it for more. A checkered one has used up its 5 hours."],
+  ["sessions", "The agents", "Who's at work. Their plan's name lights up. Idle ones are done and wait for you. Click one from the Claude app to open it.", ["sessions"]],
+  ["total", "The total", "Tokens written in 24 hours, not a bill. Click it for 7 or 30 days. Point at the graph for a day, click it for its receipt.", ["total", "hours"]],
+  ["more", "The receipts", "Any day, week, month or year as a receipt, to keep or post. Colors and notifications are in Settings. The ? brings this back."],
+];
+const KEYS = { t: "Control Option T", b: "Control Option B", off: "" };
+const stops = (key = "t") => STOPS.filter(([, , , parts]) => !parts || parts.some(part => prefs.show[part]))
+  .map(([id, name, say]) => ({ id, name, say: say.replace("{key}open", KEYS[key] ? "Press " + KEYS[key] + ", or open" : "Open") }));
+// What the tips say about this person: whom to start with, how much is read again, and who had too much last week.
+function tips(data, now) {
+  const got = { first: null, read: 0, over: null };
+  if (!data) return got;
+  const able = view(data, now).accounts.filter(a => a.week && a.five !== 0), spare = a => a.pace ? a.pace.ahead : -101;
+  const first = able.sort((a, b) => Math.max(0, spare(b)) - Math.max(0, spare(a)) || b.week - a.week)[0];
+  if (first) got.first = { id: first.id, name: first.name, left: first.week, until: first.weekReset };
+  let written = 0, all = 0;
+  for (const [id] of shownAccounts()) { const use = data.accounts[id]?.usage?.["7d"]; written += use?.output || 0; all += use?.tokens || 0; }
+  if (written) got.read = Math.round((all - written) / written);
+  const left = a => Math.round(100 - a.weeks[0].used_pct);
+  const over = closedWeeks(data, now).filter(a => prefs.accounts[a.id].show && a.weeks[0].at > now - 8 * 86400).sort((a, b) => left(b) - left(a))[0];
+  if (over && left(over) > 10) got.over = { id: over.id, name: prefs.accounts[over.id].name, left: left(over) };
+  return got;
+}
+
 // The tab that closed last, for a week, or until its receipt was opened.
 function lastClosed(data, now) {
   const [last] = closedWeeks(data, now).filter(a => prefs.accounts[a.id].show).sort((a, b) => b.weeks[0].at - a.weeks[0].at), at = last?.weeks[0].at;
