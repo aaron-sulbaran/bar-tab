@@ -110,8 +110,6 @@ extension App {
         await attempt.look(at: NSRunningApplication.runningApplications(withBundleIdentifier: handler).first?.processIdentifier)
     }
     func pasteFailed() {
-        dismissNote()
-        note = NotePanel(Note(text: "Press Command V to add the picture", more: 0),
-                         colors: usage.sky(Date()), app: self)
+        say(Note(text: "Press Command V to add the picture", kind: .turn, account: ""))
     }
 }

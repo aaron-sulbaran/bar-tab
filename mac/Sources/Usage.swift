@@ -47,7 +47,7 @@ final class Usage {
         if !result.isUndefined { apply(result) }
     }
 
-    func update(_ now: Date) -> [String] {
+    func update(_ now: Date) -> [Note] {
         lastNow = now.timeIntervalSince1970
         var text: Any = NSNull()
         if let stamp = date, stamp != modified, let raw = try? String(contentsOfFile: path, encoding: .utf8) {
@@ -57,9 +57,9 @@ final class Usage {
         var result = read.call(withArguments: [text, now.timeIntervalSince1970])!
         if result.isUndefined { result = read.call(withArguments: [NSNull(), now.timeIntervalSince1970]) }
         apply(result)
-        return result.forProperty("messages")?.toArray() as? [String] ?? []
-    }
-    func sky(_ now: Date) -> [[Double]] {
-        context.objectForKeyedSubscript("sky").call(withArguments: [now.timeIntervalSince1970]).toArray() as! [[Double]]
+        return (result.forProperty("messages")?.toArray() as? [[String: Any]] ?? []).compactMap { said in
+            guard let text = said["text"] as? String, let kind = Note.Kind(rawValue: said["kind"] as? String ?? "") else { return nil }
+            return Note(text: text, kind: kind, account: said["account"] as? String ?? "")
+        }
     }
 }

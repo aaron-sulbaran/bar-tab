@@ -647,6 +647,8 @@ def show(data):
 
 
 def main(args):
+    if {"-h", "--help"} & set(args):
+        return print(__doc__)
     if not ACCOUNTS:
         use(load_config())
     command = args[0] if args else "show"

@@ -41,6 +41,8 @@ def second(tool, folder, start, end):
 
 
 def main(args):
+    if {"-h", "--help"} & set(args):
+        return print(__doc__)
     days = int(args[args.index("--days") + 1]) if "--days" in args else 3
     if not collector.ACCOUNTS:
         collector.use(collector.load_config())

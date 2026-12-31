@@ -177,6 +177,7 @@ function detail(data, id, range, most) {
 }
 
 // ---- what is said ----
+// Each message carries its kind and its account, because the words themselves can be changed.
 
 const SPAN = { week: "week", five: "5 hours" };
 function limitWords(before, after, now, back, low) {
@@ -185,8 +186,8 @@ function limitWords(before, after, now, back, low) {
     for (const kind of ["week", "five"]) {
       const was = old.find(a => a.id === account.id)?.[kind] ?? null, is = account[kind], values = { name: account.name, left: is, window: SPAN[kind] };
       if (was === null || is === null) continue;
-      if (back(was, is)) { if (prefs.messages.back.on) said.push(phrase("back", values)); }
-      else if (low(was, is) && prefs.messages.low.on) said.push(phrase("low", values));
+      if (back(was, is)) { if (prefs.messages.back.on) said.push({ text: phrase("back", values), kind: "back", account: account.id }); }
+      else if (low(was, is) && prefs.messages.low.on) said.push({ text: phrase("low", values), kind: "low", account: account.id });
     }
   });
   return said;
@@ -197,7 +198,7 @@ function sessionWords(before, after, turnAfter, doneAfter, most) {
     const next = after.running.find(other => other.id === s.id), ran = s.since ? before.generated_at - s.since : 0;
     if (s.state !== "working" || next?.state === "working" || prefs.accounts[s.account]?.show === false) continue;
     const session = s.name.length > most ? s.name.slice(0, most).replace(/\s+\S*$/, "") : s.name, kind = next ? "turn" : "done";
-    if (ran >= (next ? turnAfter : doneAfter) && prefs.messages[kind].on) said.push(phrase(kind, { session }));
+    if (ran >= (next ? turnAfter : doneAfter) && prefs.messages[kind].on) said.push({ text: phrase(kind, { session }), kind, account: s.account });
   }
   return said;
 }
@@ -205,7 +206,7 @@ function sessionWords(before, after, turnAfter, doneAfter, most) {
 // What changed between two readings, for the strip.
 function news(before, after, now) {
   return [...new Set([...limitWords(before, after, now, (was, is) => is - was >= 20, (was, is) => was > 15 && is <= 15),
-                      ...sessionWords(before, after, 120, 120, 28)])].slice(0, 2);
+                      ...sessionWords(before, after, 120, 120, 28)].map(message => message.text))].slice(0, 2);
 }
 // The few changes worth a note outside the panel. The Mac app runs this without opening the page.
 function notes(before, after, now) {
@@ -325,28 +326,4 @@ function letters(text) {
   }
   while (columns.length && !columns.at(-1).some(Boolean)) columns.pop();
   return columns;
-}
-
-// sky at [hour]: bottom, middle, top of the lights, then cabinet face, gap, dim text
-const SKY = [
-  [0, "#2456d8", "#2f6bff", "#5f93ff", "#12182c", "#080b16", "#93a5cf"],
-  [5, "#3a5be0", "#3f78ff", "#6d9dff", "#141a30", "#090c18", "#96a7d2"],
-  [6.8, "#ffb38a", "#c99be8", "#6aa0ff", "#1c1d33", "#0d0e1b", "#b0b0d2"],
-  [9, "#a6e4ff", "#5cbcff", "#2f8dff", "#13233a", "#08121f", "#9ab8d4"],
-  [13, "#8fdcff", "#37a5ff", "#1672ff", "#11233d", "#071222", "#97b7d6"],
-  [17, "#ffd98a", "#6fb2f2", "#2f78f0", "#17233c", "#0a1120", "#a4b6d2"],
-  [18.4, "#ffb45e", "#e37fb0", "#6470ee", "#1d1c35", "#0e0d1c", "#b3add2"],
-  [20, "#5a5fe0", "#3f66f5", "#5b8cff", "#141833", "#090b19", "#98a4d2"],
-  [24, "#2456d8", "#2f6bff", "#5f93ff", "#12182c", "#080b16", "#93a5cf"],
-];
-
-const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-
-function sky(now) {
-  const clock = new Date(now * 1000), hour = clock.getHours() + clock.getMinutes() / 60 + clock.getSeconds() / 3600;
-  let i = 0;
-  while (SKY[i + 1][0] < hour) i++;
-  const [from, ...a] = SKY[i], [to, ...b] = SKY[i + 1];
-  return a.map((color, k) => mix(rgb(color), rgb(b[k]), (hour - from) / (to - from)));
 }

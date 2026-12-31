@@ -19,7 +19,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
     var selected: [Int]?
     var note: NotePanel?
     private var ready = false, away = false, idleTicks = 0
-    private var inbox = Inbox()
+    private var inbox = Inbox(), asked = 0
     private var timer: Timer?
     private var asleep = CGDisplayIsAsleep(CGMainDisplayID()) != 0
     private var locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
@@ -106,14 +106,25 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
         deliver(messages)
     }
 
-    func deliver(_ messages: [String]) {
+    func deliver(_ messages: [Note]) {
         inbox.add(messages, at: Date())
         let next = inbox.next(at: Date(), held: away || paused || panel.dropped || note != nil ||
                              NSApp.currentSystemPresentationOptions.contains(.fullScreen) || Presence.recording)
-        if let next { note = NotePanel(next, colors: usage.sky(Date()), app: self) }
+        if let next { say(next) }
         if next != nil || (!messages.isEmpty && !paused) { status.pulse() }
     }
-    func dismissNote() { note?.reset(); note = nil }
+    /// Only the page knows the paper and the inks. If it gives no answer in a second, the note comes without it.
+    func say(_ next: Note) {
+        asked += 1
+        let show: @MainActor (Any?) -> Void = { [self, asked] answer in
+            guard asked == self.asked else { return }  // answered already, or dismissed before it came
+            dismissNote()
+            note = NotePanel(next, look: Look(answer)); note?.drop(from: self)
+        }
+        web.callAsyncJavaScript("return paperFor(account)", arguments: ["account": next.account], in: nil, in: .page) { show(try? $0.get()) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { show(nil) }
+    }
+    func dismissNote() { note?.reset(); note = nil; asked += 1 }
 
     func toggle() {
         if panel.dropped && !panel.ignoresMouseEvents { return closeWidget() }
@@ -203,7 +214,8 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
             "level": panel.level.rawValue, "behavior": panel.collectionBehavior.rawValue,
             "policy": NSApp.activationPolicy().rawValue, "canBecomeKey": panel.canBecomeKey,
             "width": panel.frame.width, "height": panel.frame.height, "page": sample as Any,
-            "bars": usage.bars, "low": usage.low, "icon": status.item.button != nil, "sharing": panel.sharingType.rawValue
+            "bars": usage.bars, "low": usage.low, "icon": status.item.button != nil, "sharing": panel.sharingType.rawValue,
+            "type": NotePanel.type.familyName as Any
         ]
         print(String(decoding: try! JSONSerialization.data(withJSONObject: report), as: UTF8.self))
         NSApp.terminate(nil)

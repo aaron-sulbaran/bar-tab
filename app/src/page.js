@@ -262,9 +262,14 @@ function setAbout() {
   if (a.weekLeft) line("Resets in", a.weekLeft);
   if (a.week !== null && a.five !== null) line("5 hours", a.five + "%" + (a.fiveReset ? " until " + a.fiveReset : ""));
   if (a.pace) { line("Even pace", paceWords(a.pace)); line("Lasts until", a.pace.out ? dayTime(a.pace.out, seconds()) : "the reset"); }
-  const at = place(lyingNow(), hoverAccount, tabs.length).hit, below = at.y + at.h + 2;
-  box.style.top = below + "px";
-  box.style.left = Math.max(0, Math.min(W - box.offsetWidth, lyingNow() ? place(true, 0, tabs.length).well.x : at.x + 3)) + "px";
+  const lying = lyingNow(), { hit: at, well } = place(lying, hoverAccount, tabs.length), wide = box.offsetWidth, tall = box.offsetHeight;
+  let top = at.y + at.h + 2, left = lying ? place(true, 0, tabs.length).well.x : at.x + 3;
+  if ($("bars").offsetTop + top + tall > $("home").offsetHeight - 6) {  // a short card has no room below: beside its bar, or above its row
+    top = lying ? at.y - tall - 2 : well.y;
+    if (!lying) left = at.x + at.w + wide <= W ? at.x + at.w : at.x - wide;
+  }
+  box.style.top = top + "px";
+  box.style.left = Math.max(0, Math.min(W - wide, left)) + "px";
 }
 const paceWords = pace => !pace.ahead ? "on it" : Math.abs(pace.ahead) + "% " + (pace.ahead > 0 ? "under" : "over");
 
@@ -489,6 +494,12 @@ function readColors() {
   colors = { ink: get("--ink"), sub: get("--sub"), pale: get("--pale"), red: get("--red"), paper: get("--paper") };
   ACCOUNTS.forEach(([id], i) => { colors[id] = get("--c" + i % 6); });
 }
+// The Mac app asks for this when it prints a note about an account outside the panel.
+function paperFor(account) {
+  readColors();
+  const { paper, ink, sub, red } = colors;
+  return { paper, ink, sub, red, mark: prefs.ink === "account" && colors[account] || ink, torn: prefs.edge === "torn" };
+}
 let sized = 0, fitting = null;
 function fit() {
   if (folding) return;
@@ -661,11 +672,11 @@ function drawSlip(x, r, measure) {
   }
   if (look.chart) {
     // The days or hours, in the same punches as the panel.
-    const top = Math.max(...r.bars, 1), step = wide / r.bars.length, rows = 9, tall = 6;
+    const top = Math.max(...r.bars, 1), gap = wide / r.bars.length > 20 ? 4 : 2, step = (wide + gap) / r.bars.length, rows = 9, tall = 6;
     y += rows * tall - 14;
     if (!measure) r.bars.forEach((value, i) => {
       const lit = value ? Math.max(1, Math.round(value / top * rows)) : 0;
-      for (let row = 0; row < rows; row++) { x.fillStyle = row < lit ? ink : pale; x.fillRect(left + i * step, y - (row + 1) * tall, step - (step > 20 ? 4 : 2), tall - 1); }
+      for (let row = 0; row < rows; row++) { x.fillStyle = row < lit ? ink : pale; x.fillRect(left + i * step, y - (row + 1) * tall, step - gap, tall - 1); }
     });
     y += 17;
     if (r.day) for (const [i, hour] of [0, 6, 12, 18].entries()) write(oclock(hour), left + i * wide / 4, 14, "left", soft);
@@ -1049,7 +1060,7 @@ function opened() {
 }
 function probe() {
   return { names: tabs.map(a => a.name), weeks: tabs.map(a => a.week), rows: [...document.querySelectorAll("#rows .session b")].map(b => b.textContent),
-           example: document.body.classList.contains("page"), granted, height: sized, prefs: raw.test };
+           example: document.body.classList.contains("page"), granted, height: sized, prefs: raw.test, note: paperFor("codex") };
 }
 
 async function load() {

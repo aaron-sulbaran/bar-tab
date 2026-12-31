@@ -26,21 +26,14 @@ class Overlay: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
     private(set) var animation: Timer?
-    init(size: NSSize, radius: CGFloat) {
+    init(size: NSSize) {
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
                    backing: .buffered, defer: false)
         hidesOnDeactivate = false; isMovable = false
         acceptsMouseMovedEvents = true
-        isOpaque = false; backgroundColor = .clear; hasShadow = radius > 0
+        isOpaque = false; backgroundColor = .clear; hasShadow = false
         animationBehavior = .none; sharingType = .none
         contentView!.wantsLayer = true
-        let layer = contentView!.layer!
-        layer.cornerRadius = radius; layer.cornerCurve = .continuous
-        layer.masksToBounds = true
-        if radius > 0 {
-            layer.borderWidth = 0.5
-            layer.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
-        }
     }
 
     func show(at origin: NSPoint, over duration: Double, then done: @escaping @MainActor () -> Void) {
@@ -51,7 +44,7 @@ class Overlay: NSPanel {
         let top = origin.y + frame.height  // the page may change its height on the way
         setFrameOrigin(NSPoint(x: origin.x, y: origin.y + travel))
         alphaValue = 0
-        orderFrontRegardless(); invalidateShadow()
+        orderFrontRegardless()
         animate(duration, { t in
             self.alphaValue = t
             if travel > 0 { self.setFrameOrigin(NSPoint(x: origin.x, y: top - self.frame.height + travel * (1 - t))) }
@@ -89,7 +82,7 @@ final class Panel: Overlay {
     override var canBecomeKey: Bool { typing }
     init(web: WidgetView, settings: UserDefaults) {
         self.settings = settings
-        super.init(size: web.frame.size, radius: 0)
+        super.init(size: web.frame.size)
         web.autoresizingMask = [.width, .height]
         contentView!.addSubview(web)
     }
@@ -100,7 +93,7 @@ final class Panel: Overlay {
         level = .init(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
         collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         restore(); alphaValue = 1
-        orderFrontRegardless(); invalidateShadow()
+        orderFrontRegardless()
     }
     func restore() {
         // The top left corner is what stays, because the page changes its height. "origin" is from when every page was 706 tall.

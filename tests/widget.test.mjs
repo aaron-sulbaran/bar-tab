@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 process.env.TZ = "America/Chicago";
 const html = readFileSync(new URL("../app/widget.html", import.meta.url), "utf8");
 const logic = html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
-const { tanks, duration, modelName, sessionLink, view, sky, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail } =
-  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, sky, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail }")();
+const { tanks, duration, modelName, sessionLink, view, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail } =
+  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail }")();
 
 // The accounts come from the file. These are the made-up ones of the tests.
 const SIX = JSON.parse(readFileSync(new URL("accounts.json", import.meta.url), "utf8")).accounts;
@@ -93,8 +93,8 @@ const tests = {
   "notes: only what is worth an interruption"() {
     const file = (week, five, ...running) => ({ generated_at: NOW, running, accounts: { "claude-pro": { limits: { windows: [
       { window: "week", used_pct: 100 - week, resets_at: TUESDAY }, { window: "5h", used_pct: 100 - five, resets_at: TODAY }] } } } });
-    const job = (state, minutes) => ({ id: "a", name: "Website redesign", state, since: NOW - minutes * 60 });
-    const say = (a, b) => notes(a, b, NOW);
+    const job = (state, minutes) => ({ id: "a", account: "claude-pro", name: "Website redesign", state, since: NOW - minutes * 60 });
+    const say = (a, b) => notes(a, b, NOW).map(note => note.text);
     assert.deepEqual(say(file(60, 60), file(48, 60)), []);
     assert.deepEqual(say(file(26, 60), file(25, 60)), ["Pro: 25% of its week left"]);
     assert.deepEqual(say(file(25, 60), file(24, 60)), []);
@@ -105,6 +105,10 @@ const tests = {
     assert.deepEqual(say(file(60, 60, job("working", 4)), file(60, 60, job("waiting", 4))), []);
     assert.deepEqual(say(file(60, 60, job("working", 10)), file(60, 60)), ["Done: Website redesign"]);
     assert.deepEqual(say(file(60, 60, job("working", 9)), file(60, 60)), []);
+    setPrefs('{"messages":{"low":{"text":"Hm"},"back":{"text":"Hm"},"turn":{"text":"Hm"},"done":{"text":"Hm"}}}');  // the words say nothing about the kind
+    const said = [[file(60, 30), file(60, 8)], [file(60, 20), file(60, 100)], [file(60, 60, job("working", 5)), file(60, 60, job("waiting", 5))], [file(60, 60, job("working", 10)), file(60, 60)]].flatMap(([a, b]) => notes(a, b, NOW));
+    assert.deepEqual(said, ["low", "back", "turn", "done"].map(kind => ({ text: "Hm", kind, account: "claude-pro" })));
+    setPrefs(null);
   },
   "moves: who started a session and who wrote"() {
     const file = (at, hours, ...ids) => ({ generated_at: at, running: ids.map(id => ({ id, account: "codex", state: "working" })), accounts: { codex: { hours } } });
@@ -258,12 +262,6 @@ const tests = {
     assert.deepEqual(i[1], [0, 1, 1, 1, 1, 1, 1, 1, 1, 0]);
     assert.ok(letters("Done: Café 12% 🙂 left").every(column => column.length === 10));
     assert.ok(letters("12:00 AM").length <= 60);
-  },
-  "the colors of a note follow the clock, wherever the Mac is, and never jump"() {
-    const hour = h => new Date(2026, 11, 31, 0, h * 60).getTime() / 1000;
-    sky(hour(6.8))[0].forEach((value, i) => assert.ok(Math.abs(value - [255, 179, 138][i]) < 1));
-    for (let time = hour(0); time < hour(48); time += 60)
-      sky(time).flat().forEach((value, i) => { assert.ok(value >= 0 && value <= 255); assert.ok(Math.abs(value - sky(time + 60).flat()[i]) < 5); });
   },
 };
 

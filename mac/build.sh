@@ -13,7 +13,7 @@ resources="$app/Contents/Resources"
 rm -rf "$resources"  # nothing from an older build gets signed
 mkdir -p "$resources" "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
-cp ../app/widget.html "$resources/"
+cp ../app/widget.html ../app/type/BarTab-Narrow.ttf "$resources/"  # the page has its own copy inside, this one is for the notes
 cp ../collector.py ../running.py "$resources/"
 mkdir -p "$resources/agents"
 cp ../agents/*.py "$resources/agents/"

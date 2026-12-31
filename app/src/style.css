@@ -21,7 +21,7 @@ h1 button{padding:0 4px;border-radius:7px}h1 button:hover,h1 button.pointed{back
 hr{border:0;height:2px;margin:9px 0;background:repeating-linear-gradient(90deg,var(--ink) 0 6px,#0000 6px 10px)}
 .r{display:flex;justify-content:space-between;gap:12px;white-space:nowrap}.q{color:var(--sub)}
 .fh{display:flex;align-items:center;gap:8px;line-height:16px;margin:9px 0 7px;white-space:nowrap}
-.fh i{flex:1;height:2px;background:repeating-linear-gradient(270deg,var(--ink) 0 6px,#0000 6px 10px)}
+.fh i{flex:1;height:2px;background:linear-gradient(270deg,var(--ink) 60%,#0000 0) 0 0/10px 2px round}
 .way{display:flex;gap:2px;margin:-6px -4px -6px 0}.way button{width:28px;height:28px;border-radius:7px;display:grid;place-content:center;gap:2px;opacity:.5}
 .way button[aria-pressed=true]{opacity:1}.way b{display:block;background:var(--ink)}
 .up{grid-auto-flow:column;align-items:end}.up b{width:3px;height:14px}.up b:nth-child(2){height:8px}.up b:nth-child(3){height:11px}

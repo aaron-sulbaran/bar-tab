@@ -189,23 +189,50 @@ enum Paste {
     }
 }
 
-struct Note: Equatable { let text: String, more: Int }
+struct Note: Equatable {
+    enum Kind: String { case low, back, turn, done }
+    let text: String, kind: Kind, account: String
+    var more = 0
+}
+
+enum Mark {
+    /// How bright each of the nine squares is, step by step. The last step stays. The walk is that of `drawMarks` in the page.
+    static func steps(_ kind: Note.Kind) -> [[Float]] {
+        let pale: Float = 0.18
+        func rows(_ count: Int) -> [Float] { (0..<9).map { $0 >= 9 - count * 3 ? 1 : pale } }  // lit from the bottom
+        switch kind {
+        case .low: return [rows(1)]
+        case .back: return (0...3).map(rows)
+        case .turn, .done:
+            let ring = [0, 1, 2, 5, 8, 7, 6, 3], tail: [Float] = [1, 0.62, 0.36]
+            let walk = (0..<8).map { step in
+                (0..<9).map { i in
+                    guard let place = ring.firstIndex(of: i) else { return pale }
+                    let behind = (step - place + 8) % 8
+                    return behind < tail.count ? tail[behind] : pale
+                }
+            }
+            return walk + [(0..<9).map { $0 == 4 ? 0.8 : pale }]
+        }
+    }
+}
 
 struct Inbox {
-    private var pending: [(text: String, date: Date)] = []
+    private var pending: [(note: Note, date: Date)] = []
     private var last = Date.distantPast
     mutating func clear() { pending.removeAll() }
-    mutating func add(_ messages: [String], at now: Date) {
+    mutating func add(_ messages: [Note], at now: Date) {
         for message in messages {
-            pending.removeAll { $0.text == message }
+            pending.removeAll { $0.note.text == message.text }
             pending.append((message, now))
         }
     }
     mutating func next(at now: Date, held: @autoclosure () -> Bool) -> Note? {
         pending.removeAll { now.timeIntervalSince($0.date) > 14400 }
-        guard let newest = pending.last, now.timeIntervalSince(last) >= 180, !held() else { return nil }
+        guard var newest = pending.last?.note, now.timeIntervalSince(last) >= 180, !held() else { return nil }
         last = now
-        defer { clear() }
-        return Note(text: newest.text, more: pending.count - 1)
+        newest.more = pending.count - 1
+        clear()
+        return newest
     }
 }

@@ -10,6 +10,7 @@ swiftc -module-cache-path "$CLANG_MODULE_CACHE_PATH" -o "$temp/logic" Sources/Lo
 app="build/Bar Tab.app"
 codesign --verify --strict "$app"
 cmp ../app/widget.html "$app/Contents/Resources/widget.html"
+cmp ../app/type/BarTab-Narrow.ttf "$app/Contents/Resources/BarTab-Narrow.ttf"
 [ "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true ]
 [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.aaronsulbaran.bar-tab ]
 for part in collector.py running.py agents/{__init__,base,claude,codex,muse,gemini}.py; do cmp "../$part" "$app/Contents/Resources/$part"; done
@@ -30,7 +31,7 @@ for account in data["accounts"].values():
         if window["resets_at"]: window["resets_at"] += shift
 print(json.dumps(data))
 P
-defaults write "bt-test-$$" prefs -string '{"accounts":{"claude-work":{"show":false}},"test":"kept"}'  # preferences reach the page and the icon
+defaults write "bt-test-$$" prefs -string '{"accounts":{"claude-work":{"show":false}},"paper":"pink","edge":"torn","light":"light","test":"kept"}'  # preferences reach the page and the icon
 BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* --probe > "$temp/dropped.json" &
 BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* --probe --pinned > "$temp/probe.json" & wait
 BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* & closed=$!
@@ -54,6 +55,7 @@ assert got["policy"] == 1 and got["canBecomeKey"] is False, got
 assert got["width"] == 460 and got["height"] == page["height"], (got["height"], page["height"])  # the window is as tall as its page
 assert page["names"] == ["Ultra", "Pro", "Codex", "Muse", "Gemini"] and page["weeks"] == [9, 52, 85, None, None], page
 assert page["prefs"] == "kept", page
+assert page["note"]["paper"] == "#f5b8c8" and page["note"]["torn"] is True and got["type"] == "BarTab Narrow", got  # what a note is printed on, and in
 assert got["bars"] == [9, 52, 85, None, None] and got["low"] is True and got["icon"] is True and got["sharing"] == 0, got
 down = json.loads(open(sys.argv[2]).read().strip().splitlines()[-1])
 assert down["height"] == json.loads(down["page"])["height"], down

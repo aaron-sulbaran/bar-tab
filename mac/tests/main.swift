@@ -65,19 +65,29 @@ check(Pause.tomorrow.end(from: time("2026-12-28T02:30:00"), clock), time("2026-1
 check(Pause.forever.end(from: time("2026-12-27T13:00:00"), clock), .distantFuture, "until turned back on")
 
 let noon = time("2026-12-27T12:00:00")
+func note(_ text: String, more: Int = 0) -> Note { Note(text: text, kind: .turn, account: "codex", more: more) }
 var inbox = Inbox()
 check(inbox.next(at: noon, held: false), nil, "nothing to say")
-inbox.add(["a"], at: noon)
-check(inbox.next(at: noon, held: false), Note(text: "a", more: 0), "the first note comes at once")
-inbox.add(["b"], at: noon + 60); inbox.add(["c"], at: noon + 90)
+inbox.add([note("a")], at: noon)
+check(inbox.next(at: noon, held: false), note("a", more: 0), "the first note comes at once")
+inbox.add([note("b")], at: noon + 60); inbox.add([note("c")], at: noon + 90)
 check(inbox.next(at: noon + 179, held: false), nil, "never two within three minutes")
-check(inbox.next(at: noon + 180, held: false), Note(text: "c", more: 1), "then the newest, with a count")
+check(inbox.next(at: noon + 180, held: false), note("c", more: 1), "then the newest, with a count")
 check(inbox.next(at: noon + 900, held: false), nil, "each is told once")
-inbox.add(["d", "e", "d"], at: noon + 1000)
+inbox.add([note("d"), note("e"), note("d")], at: noon + 1000)
 check(inbox.next(at: noon + 1000, held: true), nil, "held")
-check(inbox.next(at: noon + 5000, held: false), Note(text: "d", more: 1), "one summary afterward, without repeats")
-inbox.add(["old"], at: noon + 6000); inbox.add(["new"], at: noon + 20000)
-check(inbox.next(at: noon + 20401, held: false), Note(text: "new", more: 0), "older than four hours is dropped")
+check(inbox.next(at: noon + 5000, held: false), note("d", more: 1), "one summary afterward, without repeats")
+inbox.add([note("old")], at: noon + 6000); inbox.add([note("new")], at: noon + 20000)
+check(inbox.next(at: noon + 20401, held: false), note("new", more: 0), "older than four hours is dropped")
+let refill = Note(text: "a", kind: .back, account: "muse")
+inbox.add([note("b"), refill], at: noon + 30000)
+check(inbox.next(at: noon + 30000, held: false), Note(text: "a", kind: .back, account: "muse", more: 1), "the kind and the account of the newest")
+
+func lit(_ kind: Note.Kind) -> [[Int]] { Mark.steps(kind).map { step in step.indices.filter { step[$0] > 0.7 } } }
+check(lit(.turn), [[0], [1], [2], [5], [8], [7], [6], [3], [4]], "once round, then at rest in the middle")
+check(lit(.done), lit(.turn), "finished looks the same")
+check(lit(.low), [[6, 7, 8]], "running low: only the bottom row, and it does not move")
+check(lit(.back), [[], [6, 7, 8], [3, 4, 5, 6, 7, 8], Array(0..<9)], "refilled: from the bottom to the top")
 
 let screens = [NSSize(width: 1710, height: 1107), NSSize(width: 2560, height: 1440)]
 check(Outside.isCover(layer: 2147483628, size: screens[1], screens: screens), true, "a screenshot layer over a whole screen")
