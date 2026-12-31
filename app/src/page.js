@@ -13,11 +13,10 @@ const still = { get matches() { return resting || calm.matches; } };
 const attempt = action => Promise.resolve().then(action).catch(() => undefined);
 const noise = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
 const ease = t => t < .5 ? 4 * t * t * t : 1 - (2 - 2 * t) ** 3 / 2;
-const number = n => Math.round(n).toLocaleString("en-US"), money = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 let desktop = null, data = null, granted = false, failed = false, seen = null, raw = {}, screen = "home";
-let colors = {}, tabs = [], spots = [], flip = null, chads = [], fillAt = -1e9, hoverAccount = -1, hoverColumn = -1, range = 0;
-let seq = [], current = null, seqKind = "", lastGrid = new Float32Array(COLS * ROWS), queue = [], hourMessage = null, ripples = [];
+let colors = {}, tabs = [], spots = [], flip = null, chads = [], fillAt = -1e9, hoverAccount = -1, hoverDay = -1, range = 0;
+let seq = [], current = null, seqKind = "", lastGrid = new Float32Array(COLS * ROWS), queue = [], hourMessage = null;
 let picked = null, rowAccount = null, idleOpen = false, everyRow = false, folding = 0, lastStep = -1;
 let nextShow = Infinity, shownShows = [], frame = 0, timer = 0, barsDirty = true, stripDirty = true;
 
@@ -253,6 +252,7 @@ function setAccount(i) {
   if (i >= 0) endShow();
   barsDirty = stripDirty = true;
   setTotal();
+  if (hoverDay >= 0) setTip();
   clearTimeout(aboutTimer);
   if (i < 0 || !$("about").hidden) setAbout(); else aboutTimer = setTimeout(setAbout, 260);  // nothing pops up on the way past
   kick();
@@ -349,6 +349,27 @@ const SHOWS = {
 };
 const displayHours = () => whose() ? tabs.find(a => a.id === whose())?.hours : together(data);
 let heights = Array(COLS).fill(0), heightsAt = 0;
+// Pointing at the hours fades them into the last 30 days, two columns each, with room for the dates below.
+const DAY_ROWS = 7, FADE = 240;
+let days = [], dayHeights = [], litDay = -1, fade = { at: -1e9, from: 0, to: 0 };
+const faded = now => fade.from + (fade.to - fade.from) * Math.min(1, Math.max(0, (now - fade.at) / FADE));
+function setFade(to, now) {
+  if (fade.to === to) return;
+  fade = { from: faded(now), to, at: still.matches ? -1e9 : now + (to ? 90 : 0) };  // nothing opens on the way to the buttons below
+  strip.classList.toggle("days", !!to);
+}
+// At once, for when nobody sees it: another screen, a closed panel.
+function closeDays() {
+  setDay(-1);
+  fade = { at: -1e9, from: 0, to: 0 };
+  strip.classList.remove("days");
+}
+function readDays() {
+  days = lastDays(data, seconds(), whose());
+  const most = Math.max(1, ...days.map(day => day.written));
+  dayHeights = days.map(day => day.written / most * DAY_ROWS);  // not whole punches: beside one huge day all others would look the same
+  [...$("axis").children].forEach((mark, i) => { mark.textContent = numeric(days[[0, LAST / 2, LAST - 1][i]].at); });
+}
 function gridOf(light) {
   const grid = new Float32Array(COLS * ROWS);
   for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) grid[c * ROWS + r] = light(c, r) || 0;
@@ -360,12 +381,13 @@ const planShow = () => { nextShow = performance.now() + (12 + Math.random() * 13
 const homeStep = () => ({ fn: () => gridOfHeights(bars(displayHours())), print: COLS * 8, hold: 0 });
 function nextStep(now) {
   current = seq.shift() || null;
-  if (current) { current.start = now; current.from = lastGrid.slice(); } else { seqKind = ""; heights = bars(displayHours()); }
+  if (current) { current.start = now; current.from = lastGrid.slice(); } else { seqKind = ""; heights = bars(displayHours()); if (hoverDay >= 0) setTip(); }
 }
 function startSeq(steps, kind) { seq = steps; seqKind = kind; setTip(); nextStep(performance.now()); kick(); }
 function endShow() {
   if (seqKind !== "show") return;
   seq = []; current = null; seqKind = "";
+  if (hoverDay >= 0) setTip();
 }
 function say(text) {
   if (current) return;
@@ -386,7 +408,7 @@ function stepStrip(now) {
   if (current) {
     if (now - current.start >= (still.matches ? 0 : current.print) + current.hold) nextStep(now);
     if (current && !still.matches && (current.dynamic || now - current.start < current.print)) moving = true;
-  } else if (hoverAccount < 0 && hoverColumn < 0) {
+  } else if (hoverAccount < 0 && hoverDay < 0) {
     if (queue.length) { say(queue.shift()); moving = true; }
     else if (hourMessage) { if (new Date().getMinutes() === 0) { say(hourMessage); moving = true; } hourMessage = null; }
     else if (now > nextShow && prefs.shows && !still.matches) { planShow(); play(); moving = true; }
@@ -398,10 +420,10 @@ function stepStrip(now) {
       else { moving = true; if (now - heightsAt >= 14) { heights = heights.map((v, i) => v + Math.sign(target[i] - v)); heightsAt = now; } }
     }
   }
-  const rippled = ripples.length > 0;
-  ripples = ripples.filter(r => now - r.at < 1500);
-  if (moving || rippled || current || stripDirty) { drawStrip(now); stripDirty = moving || rippled || !!current; }  // once more after the last movement
-  return moving || ripples.length > 0;
+  setFade(hoverDay >= 0 && !current ? 1 : 0, now);
+  if (now < fade.at + FADE) moving = true;
+  if (moving || current || stripDirty) { drawStrip(now); stripDirty = moving || !!current; }  // once more after the last movement
+  return moving;
 }
 function drawStrip(now) {
   let grid;
@@ -410,19 +432,9 @@ function drawStrip(now) {
     const age = now - current.start, target = current.fn ? current.fn(age) : current.grid, head = still.matches ? COLS : age / 8;
     grid = current.print && head < COLS ? gridOf((c, r) => (c < head ? target : current.from)[c * ROWS + r]) : target;
   }
-  if (ripples.length) {
-    grid = grid.slice();
-    for (const r of ripples) {
-      const age = (now - r.at) / 1000;
-      for (let c = 0; c < COLS; c++) for (let row = 0; row < ROWS; row++) {
-        const off = Math.hypot(c - r.x, row - r.y) - age * 26;
-        if (off > -3 && off < 1) grid[c * ROWS + row] = Math.max(grid[c * ROWS + row], (1 - age / 1.5) * (off > -1 ? .9 : .3));
-      }
-    }
-  }
   lastGrid = grid;
   // In the ink of each account, an hour is stacked from everybody who wrote in it.
-  const stacked = prefs.ink === "account" && !current && !ripples.length, single = whose();
+  const stacked = prefs.ink === "account" && !current, single = whose();
   const lists = stacked && !single ? tabs.map(a => ({ id: a.id, hours: a.hours.slice(-COLS) })) : [];
   const colorAt = (c, r) => {
     if (!stacked) return colors.ink;
@@ -433,40 +445,65 @@ function drawStrip(now) {
     return colors.ink;
   };
   lightsX.clearRect(0, 0, 752, 100);
-  const step = 752 / COLS;
+  const step = 752 / COLS, open = faded(now), hours = 1 - Math.min(1, open / .45), opened = Math.max(0, (open - .3) / .7);
   for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) {
     const value = grid[c * ROWS + r];
-    if (value > .01) { lightsX.globalAlpha = value * (hoverColumn >= 0 && hoverColumn !== c && !current ? .35 : 1); lightsX.fillStyle = colorAt(c, r); lightsX.fillRect(c * step, 100 - 10 * (r + 1) + 1, step - 2, 8); }
-    else if (r === 0) { lightsX.globalAlpha = .35; lightsX.fillStyle = colors.ink; lightsX.fillRect(c * step, 97, step - 5, 3); }
+    if (!hours) break;
+    if (value > .01) { lightsX.globalAlpha = value * hours; lightsX.fillStyle = colorAt(c, r); lightsX.fillRect(c * step, 100 - 10 * (r + 1) + 1, step - 2, 8); }
+    else if (r === 0) { lightsX.globalAlpha = .35 * hours; lightsX.fillStyle = colors.ink; lightsX.fillRect(c * step, 97, step - 5, 3); }
   }
+  if (opened) days.forEach((day, i) => {
+    const floor = 10 * DAY_ROWS, wide = 2 * step;
+    lightsX.globalAlpha = opened * (litDay === i ? 1 : .42);
+    for (let r = 0; r < dayHeights[i]; r++) {
+      const tall = Math.max(r ? 1 : 3, Math.round(8 * Math.min(1, dayHeights[i] - r)));
+      let share = Math.min(r + .5, dayHeights[i]) / dayHeights[i] * day.written;
+      lightsX.fillStyle = prefs.ink === "account" ? colors[day.who.find(a => (share -= a.written) <= 0)?.id] || colors.ink : colors.ink;
+      lightsX.fillRect(i * wide, floor - 10 * r - 1 - tall, wide - 3, tall);
+    }
+    if (!dayHeights[i]) { lightsX.globalAlpha *= .5; lightsX.fillStyle = colors.ink; for (const at of [0, step]) lightsX.fillRect(i * wide + at, floor - 4, step - 5, 3); }
+  });
   lightsX.globalAlpha = 1;
 }
 function setTip() {
   const tip = $("tip");
-  tip.hidden = hoverColumn < 0 || !!current;
+  tip.hidden = hoverDay < 0 || !!current;
   if (tip.hidden) return;
-  const list = (displayHours() || []).slice(-COLS), value = list[hoverColumn - (COLS - list.length)] || 0;
-  const day = new Date(seconds() * 1000 - (COLS - 1 - hoverColumn) * 3600000);
-  tip.textContent = `${DAYS[day.getDay()].slice(0, 3)} ${oclock(day.getHours())}, ${value ? number(value) + " tokens" : "nothing"}`;
-  tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, (hoverColumn + .5) * W / COLS - tip.offsetWidth / 2)) + "px";
+  readDays();
+  const { head, lines } = daySays(days[hoverDay], whose(), prefs.show.cost), says = JSON.stringify([head, lines, prefs.ink, colors]);
+  if (tip.says !== says) {
+    tip.says = says;
+    tip.replaceChildren();
+    for (const [name, value, id] of [head, ...lines]) {
+      const line = add(tip, "div");
+      const label = add(line, "span", "", name); add(line, "span", "", value);
+      if (id && prefs.ink === "account") label.style.setProperty("--of", colors[id]);
+    }
+  }
+  tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, (hoverDay + .5) * W / LAST - tip.offsetWidth / 2)) + "px";
+  strip.style.cursor = days[hoverDay].written ? "pointer" : "default";
 }
-function setColumn(column) {
-  if (column === hoverColumn) return;
-  hoverColumn = column;
+function setDay(day) {
+  if (day === hoverDay) return;
+  hoverDay = day;
+  if (day >= 0) litDay = day;  // it stays lit while everything fades back to the hours
   stripDirty = true;
   setTip(); kick();
 }
-const strip = $("strip"), columnAt = event => Math.max(0, Math.min(COLS - 1, Math.floor((event.clientX - strip.getBoundingClientRect().left) / W * COLS)));
-strip.onpointermove = event => { endShow(); setColumn(columnAt(event)); };
-strip.onpointerleave = strip.onblur = () => setColumn(-1);
+// Pointing looks, a click opens that day's receipt.
+function openDay() {
+  if (hoverDay < 0 || current || !days[hoverDay].written) return;
+  period = { kind: "day", back: stepsTo("day", days[hoverDay].at, seconds()) };
+  openReceipts(whose() || null);
+}
+const strip = $("strip"), over = event => (event.clientX - strip.getBoundingClientRect().left) / W, dayAt = event => Math.max(0, Math.min(LAST - 1, Math.floor(over(event) * LAST)));
+strip.onpointermove = event => { endShow(); setDay(dayAt(event)); };
+strip.onpointerleave = strip.onblur = () => setDay(-1);
+strip.onclick = openDay;
 strip.onkeydown = event => {
   const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-  if (step) { event.preventDefault(); setColumn(Math.max(0, Math.min(COLS - 1, (hoverColumn < 0 ? COLS : hoverColumn) + step))); }
-};
-strip.onpointerdown = event => {
-  if (event.button || still.matches) return;
-  ripples.push({ x: columnAt(event), y: ROWS - 1 - (event.clientY - strip.getBoundingClientRect().top) / 5, at: performance.now() });
-  kick();
+  if (step) { event.preventDefault(); setDay(Math.max(0, Math.min(LAST - 1, (hoverDay < 0 ? LAST : hoverDay) + step))); }
+  if (event.key === "Enter") openDay();
 };
 
 // ---- the total, turning like the wheels of a till ----
@@ -589,28 +626,30 @@ function refresh() {
     $("total").hidden = !prefs.show.total;
     setTotal();
     strip.hidden = !prefs.show.hours;
-    lights.setAttribute("aria-label", "Tokens written, last 60 hours");
+    lights.setAttribute("aria-label", "Tokens written, last 60 hours. Point at it for the last 30 days");
   }
   $("card").classList.toggle("desk", screen === "receipts");
   barsDirty = stripDirty = true;
+  if (hoverDay >= 0) setTip();
   if (screen !== "receipts") fit();  // a receipt fits the window itself, once it is drawn
   kick();
 }
 function go(name) {
   screen = name;
+  closeDays();
   if (document.activeElement) document.activeElement.blur();
   for (const id of ["home", "receipts", "settings", "setup"]) $(id).hidden = id !== name;
   builtFor = "";
   if (name === "settings") buildSettings(); else if (mini) { mini = null; $("settings").replaceChildren(); }
   if (name === "setup" && setup.stage !== "read") findAgents();
   refresh();
-  if (name === "receipts") printSlip();
+  if (name === "receipts") turnTo(period.kind, period.back);
 }
 for (const button of $("way").children) button.onclick = () => turnBars(button.dataset.way);
 for (const button of document.querySelectorAll("[data-home]")) button.onclick = () => go("home");
 $("sum").onclick = () => { range = (range + 1) % RANGES.length; setTotal(); if (picked) { buildDetail(); fit(); } };
 let ended = null;
-$("to-receipts").onclick = () => { if (ended) period = "closed"; openReceipts(picked || ended?.id || null); };
+$("to-receipts").onclick = () => { if (ended) period = { kind: "closed", back: 0 }; openReceipts(picked || ended?.id || null); };
 $("to-settings").onclick = () => go("settings");
 addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
@@ -628,14 +667,59 @@ $("title").onclick = () => {
 
 // ---- receipts ----
 
-let period = "last_week", only = null, slip = null, editing = false;
+let period = { kind: "week", back: 1 }, only = null, slip = null, editing = false, recap = null, turn = 0, counting = false;
 const paperNow = () => prefs.slip.paper === "same" ? prefs.paper : prefs.slip.paper;
 const deskNow = () => prefs.slip.desk === "auto" ? MATCH[paperNow()] : prefs.slip.desk;
 const changeSlip = next => { change({ slip: { ...raw.slip, ...next } }); showSlip(); };
-for (const [id, name] of PERIODS) {
-  const tab = add($("periods"), "button", "", name.replace(/^This (.)/, (_, letter) => letter.toUpperCase()));  // six have to fit in one line
-  tab.dataset.period = id;
-  tab.onclick = () => { period = id; if (editing) showSlip(); else printSlip(); };
+for (const [kind, name] of KINDS) {
+  const tab = add($("periods"), "button", "", name);
+  tab.dataset.kind = kind;
+  // From a time long ago to the longer one around it. Everything else starts at now.
+  tab.onclick = () => turnTo(kind, kind !== period.kind && period.back > 1 && recap && SIZE[kind] > SIZE[period.kind] ? stepsTo(kind, recap.from, seconds()) : 0);
+}
+const SIZE = { day: 1, week: 2, month: 3, year: 4 };
+const canGoBack = () => period.kind !== "closed" && span(period.kind, period.back, seconds()).from > (oldest(data, only) ?? seconds());
+const step = by => { if (by > 0 ? canGoBack() : period.back > 0) turnTo(period.kind, period.back + by); };
+$("older").onclick = () => step(1);
+$("newer").onclick = () => step(-1);
+addEventListener("keydown", event => {
+  if (screen !== "receipts" || event.target.tagName === "INPUT" || event.metaKey) return;
+  if (event.key === "ArrowLeft") step(1); else if (event.key === "ArrowRight") step(-1);
+});
+// What is not in the file is counted when somebody asks. An answer about the past stays true until older logs were read.
+const asked = new Map();
+function turnTo(kind, back) {
+  const now = seconds(), mine = ++turn, print = () => editing ? showSlip() : printSlip();
+  period = { kind, back };
+  const { day } = span(kind, back, now), name = kind + day + JSON.stringify(data?.history?.since) + (back ? "" : data?.generated_at);
+  recap = kind === "closed" ? null : ready(data, kind, back, now) || asked.get(name) || null;
+  counting = kind !== "closed" && !recap;
+  if (!counting) return print();
+  showTime();
+  const canvas = $("slip");
+  canvas.getAnimations().forEach(old => old.cancel());
+  if (!still.matches && !editing) {  // the old one goes back in while the next is counted
+    $("spots").hidden = true;
+    canvas.animate([{ transform: "none" }, { transform: `translateY(${-canvas.offsetHeight}px)` }], { duration: 240, easing: "steps(10, end)", fill: "forwards" });
+  }
+  attempt(() => desktop ? desktop.receipt(kind, day) : data.receipt(kind, back)).then(found => {
+    if (found) asked.set(name, found);
+    if (mine !== turn) return;
+    counting = false;
+    if (screen !== "receipts") return;
+    recap = found || null;
+    canvas.getAnimations().forEach(run => run.cancel());
+    $("spots").hidden = false;
+    print();
+  });
+}
+function showTime() {
+  for (const tab of $("periods").children) tab.setAttribute("aria-pressed", String(tab.dataset.kind === period.kind));
+  const since = oldest(data, only), more = data?.history?.reading;
+  $("steps").hidden = period.kind === "closed";
+  $("older").setAttribute("aria-disabled", String(!canGoBack()));
+  $("newer").setAttribute("aria-disabled", String(!period.back));
+  $("since").textContent = since ? "Counted since " + numeric(since) + (more ? ", still reading" : "") : "Still reading";
 }
 function openReceipts(id) {
   only = id;
@@ -667,7 +751,7 @@ function drawSlip(x, r, measure) {
   if (look.name.trim()) { y += 20; write(look.name.trim(), W / 2, 16, "center"); }
   rule();
   if (r.closing ? !r.lines.length : !r.written) {
-    write(r.off ? "Not on receipts, see Settings" : r.closing ? "No tab closed yet" : "Nothing on the tab", W / 2, 16, "center");
+    write(r.off ? "Not on receipts, see Settings" : r.failed ? r.failed : r.closing ? "No tab closed yet" : "Nothing on the tab", W / 2, 16, "center");
     if (r.next && !r.off) { y += 21; write(r.next, W / 2, 14, "center", soft); }
     return { height: y + 24, parts };
   }
@@ -718,8 +802,9 @@ function drawSlip(x, r, measure) {
   }
   if (look.who) {
     write("Sessions", left, 14, "left", soft); write(r.all ? "Read and written" : "Tokens written", right, 14, "right", soft); y += 22;
+    const names = left + Math.max(52, Math.max(...r.lines.map(line => number(line.count).length)) * 8.5 + 10);  // a year can have ten thousand sessions
     for (const line of r.lines) {
-      write(number(line.count), left, 16); write(line.name, left + 52, 16); write(amount(line.written), right, 16, "right");
+      write(number(line.count), left, 16); write(line.name, names, 16); write(amount(line.written), right, 16, "right");
       if (!only && r.lines.length > 1) parts.push({ what: line.id, name: line.name, from: y - 15, to: y + 6 });
       y += 21;
     }
@@ -733,14 +818,16 @@ function drawSlip(x, r, measure) {
       const lit = value ? Math.max(1, Math.round(value / top * rows)) : 0;
       for (let row = 0; row < rows; row++) { x.fillStyle = row < lit ? ink : pale; x.fillRect(left + i * step, y - (row + 1) * tall, step - gap, tall - 1); }
     });
+    if (!r.day) r.bars.forEach((value, i) => { if (value) parts.push({ what: "bar", bar: i, from: y - rows * tall - 3, to: y + 20, left: left + i * step - gap / 2, wide: step }); });
     y += 17;
     if (r.day) for (const [i, hour] of [0, 6, 12, 18].entries()) write(oclock(hour), left + i * wide / 4, 14, "left", soft);
+    else if (r.kind === "year") MONTHS.forEach((month, i) => write(month.slice(0, 3), left + i * step, 14, "left", soft));
     else if (r.bars.length === 7) "Mon Tue Wed Thu Fri Sat Sun".split(" ").forEach((day, i) => write(day, left + i * step, 14, "left", soft));
     else for (const day of [1, 8, 15, 22, 29]) if (day <= r.bars.length) write(String(day), left + (day - 1) * step, 14, "left", soft);
     y -= 2; rule();
   }
   if (look.facts) {
-    const facts = [["Busiest", r.busiest], [r.day ? "Hours on" : "Days on", String(r.active)], ["Sessions", number(r.sessions)]];
+    const facts = [["Busiest", r.busiest], [r.day ? "Hours on" : r.kind === "year" ? "Months on" : "Days on", String(r.active)], ["Sessions", number(r.sessions)]];
     facts.forEach(([name, value], i) => { const at = i === 2 ? right : left + i * wide * .44, side = i === 2 ? "right" : "left"; write(name, at, 14, side, soft); y += 20; write(value, at, 20, side); y -= 20; });
     y += 40;
   }
@@ -764,11 +851,13 @@ function nextNumbers() {
   changeSlip(numbers === "exact" && count === "written" ? { numbers: "short" } : numbers === "short" && count === "written" ? { count: "all" } : { numbers: "exact", count: "written" });
 }
 function showSlip() {
-  for (const tab of $("periods").children) tab.setAttribute("aria-pressed", String(tab.dataset.period === period));
+  showTime();
   readColors();
-  slip = period === "closed" ? closing(data, seconds(), only) : receipt(data, period, only);
-  if (period === "closed" && slip?.lines.length && !editing) { const news = lastClosed(data, seconds()); if (news && (!only || only === news.id)) change({ closed: news.at }); }
-  slip ||= { title: PERIODS.find(([id]) => id === period)[1], dates: "", lines: [], written: 0, cost: 0, bars: [], models: [] };
+  const { kind, back } = period, title = kind === "closed" ? "Closed" : spanName(kind, back, seconds());
+  if (kind !== "closed") recap = ready(data, kind, back, seconds()) || recap;
+  slip = kind === "closed" ? closing(data, seconds(), only) : receipt(recap, kind, title, only, oldest(data, only));
+  if (kind === "closed" && slip?.lines.length && !editing) { const news = lastClosed(data, seconds()); if (news && (!only || only === news.id)) change({ closed: news.at }); }
+  slip ||= { title, failed: counting ? "Counting" : data ? "That could not be counted" : "", dates: "", lines: [], written: 0, cost: 0, bars: [], models: [] };
   const canvas = $("slip"), x = canvas.getContext("2d"), { height, parts } = drawSlip(x, slip, true), scale = Math.max(2, devicePixelRatio), size = editing ? 188 / W : 1;
   canvas.width = W * scale; canvas.height = height * scale;
   canvas.style.cssText = `width:${W * size}px;height:${height * size}px`;
@@ -776,16 +865,18 @@ function showSlip() {
   paperPath(x, height); x.fillStyle = PAPERS[paperNow()]; x.fill();
   drawSlip(x, slip);
   const blank = slip.closing ? !slip.lines.length : !slip.written;
-  canvas.setAttribute("aria-label", slip.closing ? `${slip.title}, ${slip.dates}. ${blank ? "No tab closed yet" : slip.left + "% left on the table"}` : `${slip.title}, ${slip.dates}, ${number(slip.written)} tokens ${slip.all ? "read and written" : "written"} in ${slip.sessions || 0} sessions`);
+  canvas.setAttribute("aria-label", slip.closing ? `${slip.title}, ${slip.dates}. ${blank ? "No tab closed yet" : slip.left + "% left on the table"}` : slip.failed ? title + ": " + slip.failed : `${slip.title}, ${slip.dates}, ${number(slip.written)} tokens ${slip.all ? "read and written" : "written"} in ${slip.sessions || 0} sessions`);
   // What can be clicked on the paper itself.
   const spots = $("spots"), at = [...spots.children].indexOf(document.activeElement);
   spots.replaceChildren();
   spots.style.cssText = paperNow() === "night" ? "--spot:#ffffff1f;--spot-ink:#fff" : "--spot:#17191d17;--spot-ink:#17191d";
   if (!editing) for (const part of parts) {
-    const spot = add(spots, "button");
-    spot.style.cssText = `left:${22 + 12}px;width:${W - 24}px;top:${part.from + 3}px;height:${part.to - part.from}px`;
-    spot.setAttribute("aria-label", part.what === "total" ? "The total, write it another way" : part.what === "everybody" ? "Everybody's receipt" : "Only " + part.name);
-    spot.onclick = part.what === "total" ? nextNumbers : () => { only = part.what === "everybody" ? null : part.what; printSlip(); };
+    const spot = add(spots, "button"), first = part.what === "bar" && new Date(slip.from * 1000), smaller = kind === "year" ? "month" : "day";
+    const start = first && (kind === "year" ? new Date(first.getFullYear(), part.bar) : new Date(first.getFullYear(), first.getMonth(), first.getDate() + part.bar)).getTime() / 1000;
+    spot.style.cssText = `left:${22 + (part.left ?? 12)}px;width:${part.wide ?? W - 24}px;top:${part.from + 3}px;height:${part.to - part.from}px`;
+    if (first) spot.tabIndex = -1;
+    spot.setAttribute("aria-label", first ? smaller === "month" ? MONTHS[part.bar] : numeric(start) : part.what === "total" ? "The total, write it another way" : part.what === "everybody" ? "Everybody's receipt" : "Only " + part.name);
+    spot.onclick = first ? () => turnTo(smaller, stepsTo(smaller, start, seconds())) : part.what === "total" ? nextNumbers : () => { only = part.what === "everybody" ? null : part.what; printSlip(); };
   }
   spots.children[at]?.focus({ preventScroll: true });
   for (const id of ["copy", "save", "post"]) $(id).disabled = blank;
@@ -922,7 +1013,7 @@ function drawMini(choose) {
   $("detail").hidden = true; home.hidden = false; home.classList.add("unseen");
   if (choose) choose(); else refresh();
   for (const s of spots) s.shown = s.target;
-  heights = bars(displayHours()); fillAt = -1e9; flip = null; chads = []; current = null; ripples = [];
+  heights = bars(displayHours()); fillAt = -1e9; flip = null; chads = []; current = null;
   drawPunches(now); drawStrip(now); drawMarks(0);
   const tall = home.offsetHeight, scale = Math.min(168 / 420, 332 / tall), copy = home.cloneNode(true), from = home.querySelectorAll("canvas");
   copy.classList.remove("unseen");
@@ -977,6 +1068,13 @@ function buildSettings() {
       check(row, "", own.show, on => changeIn("accounts", id, { show: on }), "Show " + own.name);
       field(row, own.name, 14, "Name of " + name, value => changeIn("accounts", id, { name: value }));
       check(row, "Receipt", own.receipt, on => changeIn("accounts", id, { receipt: on }), own.name + " on receipts");
+    }
+    const { since = {}, size, reading: more } = data?.history || {}, counted = ACCOUNTS.filter(([id]) => since[id]);
+    if (counted.length) {
+      rule("Counted since");
+      const list = add(box, "div", "since");
+      for (const [id] of counted) { add(list, "span", "", prefs.accounts[id].name); add(list, "span", "", numeric(since[id])); }
+      add(box, "p", "small", (more ? "Older logs are still being read. " : "") + "It takes " + megabytes(size) + " on this Mac, and stays when a tool deletes its logs.");
     }
     if (setupKit()) { const find = add(box, "button", "plain-link", "Find agents on this Mac"); find.onclick = () => go("setup"); }
   } else {
@@ -1110,8 +1208,8 @@ function opened() {
   tick();
   feed();
 }
-function probe() {
-  return { names: tabs.map(a => a.name), weeks: tabs.map(a => a.week), rows: [...document.querySelectorAll("#rows .session b")].map(b => b.textContent),
+async function probe() {
+  return { receipt: await attempt(() => desktop.receipt("month", "2020-02-10")), refused: await attempt(() => desktop.receipt("decade", "2020-02-10")) === undefined, names: tabs.map(a => a.name), weeks: tabs.map(a => a.week), rows: [...document.querySelectorAll("#rows .session b")].map(b => b.textContent),
            example: document.body.classList.contains("page"), granted, height: sized, prefs: raw.test, note: paperFor("codex") };
 }
 
@@ -1160,7 +1258,11 @@ function exampleData(now) {
     return { limits: { status: "ok", windows }, hours, usage: { "24h": spread(one, 1), "7d": spread(one, 6.3), "30d": spread(one, 22.7) } }; };
   const session = (account, name, model, minutes, state = "working") => ({ id: name, account, name, model, state, since: now - minutes * 60 });
   const named = { "claude-ultra": ["Ultra", "Claude Ultra"], "claude-pro": ["Pro", "Claude Pro"], "claude-work": ["Team", "Claude Team", true], codex: ["Codex", "Codex"], muse: ["Muse", "Muse Code"], antigravity: ["Gemini", "Gemini"] };
-  const spread = (one, days) => ({ output: one * days, tokens: one * days * 240, api_cost_usd: one * days * 1.9e-5, projects: { Website: { output: one * days * .46 }, "Usage tracker": { output: one * days * .31 }, Newsletter: { output: one * days * .17 }, Home: { output: one * days * .06 } } });
+  const month = one => Object.fromEntries(Array.from({ length: 31 }, (_, back) => {
+    const output = Math.round(one * (.25 + noise(back, one % 89) * .9) * (back === 8 ? 5.2 : back === 9 ? 3.9 : back === 7 ? 1.8 : back % 7 === 4 ? .1 : 1));
+    return [dateOf(new Date(here.getFullYear(), here.getMonth(), here.getDate() - back)), { output, tokens: output * 240, api_cost_usd: output * 1.9e-5, unpriced_tokens: 0 }];
+  }));
+  const spread = (one, days) => ({ days: days > 20 ? month(one) : {}, output: one * days, tokens: one * days * 240, api_cost_usd: one * days * 1.9e-5, projects: { Website: { output: one * days * .46 }, "Usage tracker": { output: one * days * .31 }, Newsletter: { output: one * days * .17 }, Home: { output: one * days * .06 } } });
   const midnight = days => new Date(here.getFullYear(), here.getMonth(), here.getDate() + days).getTime() / 1000, monday = -(here.getDay() + 6) % 7;
   const first = new Date(here.getFullYear(), here.getMonth(), 1).getTime() / 1000, long = new Date(here.getFullYear(), here.getMonth() + 1, 0).getDate();
   const SHARES = [["claude-ultra", 5, 332, { "claude-opus-5-6": .72, "claude-sonnet-5-6": .28 }], ["claude-pro", 1.6, 78, { "claude-sonnet-5-6": 1 }], ["claude-work", .9, 5, { "claude-opus-5-6": 1 }],
@@ -1171,6 +1273,20 @@ function exampleData(now) {
                   models: Object.fromEntries(Object.entries(models).map(([m, s]) => [m, written * s])), projects: {}, bars, bars_all: bars.map(n => n * 200) }]; })) });
   const everything = {
     generated_at: Infinity,
+    history: { since: Object.fromEntries(SHARES.map(([id], i) => [id, now - [231, 96, 60, 171, 45, 38][i] * 86400])), size: 1.7e6, reading: false },
+    receipt: async (kind, back) => {
+      const { from, to } = span(kind, back, now), start = new Date(from * 1000), count = { day: 24, week: 7, month: new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate(), year: 12 }[kind];
+      const made = recap(from, to, count, back ? count : kind === "year" ? here.getMonth() + 1 : count, 50 + from / 86400 % 97);
+      for (const [id, own] of Object.entries(made.accounts)) {
+        const first = everything.history.since[id];
+        if (kind === "year") own.bars = own.bars.map((n, i) => new Date(start.getFullYear(), i + 1).getTime() / 1000 > first ? n * 27 : 0);
+        else if (first > from) own.bars = own.bars.map((n, i) => from + (i + 1) * (to - from) / count > first ? n : 0);
+        if (kind === "year") own.sessions *= 27;
+        own.written = sum(own.bars); own.tokens = own.written * 200; own.bars_all = own.bars.map(n => n * 200);
+        own.api_cost_usd = own.written * 1.9e-5; if (!own.written) delete made.accounts[id];
+      }
+      return made;
+    },
     accounts: { "claude-ultra": account(1, 5, week(91, 3)), "claude-pro": account(2, 1.6, five(69, 3), week(42, 2.4)), "claude-work": account(3, .9, five(10, 5), week(29, 4.2)),
                 codex: account(4, 1.2, five(0, 5), week(0, 6)), muse: account(5, 1.4, five(100, 2), week(73, 1.3)), antigravity: account(6, .4, five(38, 3), week(16, 5.1)) },
     recaps: { today: recap(midnight(0), now, 24, here.getHours() + 1, 1), yesterday: recap(midnight(-1), midnight(0), 24, 24, 9), week: recap(midnight(monday), now, 7, 1 - monday, 17),
@@ -1217,14 +1333,14 @@ async function start() {
     setPrefs(JSON.stringify(raw));
     data = exampleData(seconds());
     refresh(); feed();
-    if (query.get("screen")) { if (query.get("page")) page = query.get("page"); if (query.get("period")) period = query.get("period"); first = query.has("first"); query.get("screen") === "receipts" ? openReceipts(query.get("only")) : go(query.get("screen")); }
+    if (query.get("screen")) { if (query.get("page")) page = query.get("page"); if (query.get("period")) { const [kind, back] = query.get("period").split("."); period = { kind, back: +back || 0 }; } first = query.has("first"); query.get("screen") === "receipts" ? openReceipts(query.get("only")) : go(query.get("screen")); }
     if (query.has("edit")) { setEditing(true); showSlip(); }
     if (query.get("open")) { if (query.get("open") === "idle") $("idle").click(); else openAccount(query.get("open")); }
     setInterval(() => { if (screen === "home") refresh(); }, 5000);
     const use = id => { const [week] = data.accounts[id].limits.windows.slice(-1); week.used_pct = Math.min(99, week.used_pct + 1); refresh(); };
     const acts = [() => use("claude-ultra"), () => queue.push("Codex's week refilled"), () => use("claude-pro"), () => play(), () => queue.push("Your turn: Website redesign"), () => play()];
     setTimeout(function next() {
-      if (!current && hoverAccount < 0 && hoverColumn < 0) { acts[0](); acts.push(acts.shift()); kick(); }
+      if (!current && hoverAccount < 0 && hoverDay < 0) { acts[0](); acts.push(acts.shift()); kick(); }
       setTimeout(next, 7000);
     }, 4000);
   }
@@ -1232,7 +1348,7 @@ async function start() {
   scheme.addEventListener?.("change", refresh);
   calm.addEventListener?.("change", refresh);
   document.addEventListener("visibilitychange", () => {
-    if (hidden()) { if (screen !== "home" && !first && setup.stage !== "read") go("home"); if (picked) { picked = null; $("detail").hidden = true; } idleOpen = everyRow = false; rowsFor = ""; clearTimeout(timer); timer = 0; if (frame) cancelAnimationFrame(frame); frame = 0; $("card").getAnimations().forEach(run => run.cancel()); }
+    if (hidden()) { closeDays(); if (screen !== "home" && !first && setup.stage !== "read") go("home"); if (picked) { picked = null; $("detail").hidden = true; } idleOpen = everyRow = false; rowsFor = ""; clearTimeout(timer); timer = 0; if (frame) cancelAnimationFrame(frame); frame = 0; $("card").getAnimations().forEach(run => run.cancel()); }
     else { if (performance.now() > nextShow) planShow(); refresh(); }
   });
 }

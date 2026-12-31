@@ -106,6 +106,15 @@ final class Collector: @unchecked Sendable {
         return RunResult(data: data, status: process.terminationStatus, timedOut: box.timedOut)
     }
 
+    /// One older receipt, counted when somebody asks for it. The collector checks both words.
+    func receiptSync(_ kind: String, _ day: String) -> Data? {
+        guard let result = runSync(["receipt", kind, day], timeout: 30), !result.timedOut, result.status == 0 else { return nil }
+        return result.data
+    }
+    func receipt(_ kind: String, _ day: String) async -> Data? {
+        await Task.detached(priority: .userInitiated) { self.receiptSync(kind, day) }.value
+    }
+
     private func accounts(in data: Data) -> [Any]? {
         guard let object = try? JSONSerialization.jsonObject(with: data),
               let dict = object as? [String: Any], let list = dict["accounts"] as? [Any] else { return nil }

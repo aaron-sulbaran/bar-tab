@@ -37,7 +37,7 @@ Everything Bar Tab knows about a tool is in one file in `agents/`. The panel and
 | `NAME`, `LABEL` | What it's called in the panel, and in full on a receipt |
 | `HOME` | Its folder in your home folder, like `.codex` |
 | `MORE` | Patterns for second accounts, like `.codex-*`, or `()`. They must not match `HOME` itself |
-| `LOGS` | Where the logs are in that folder: `sessions/**/*.jsonl`, or the name of a single file |
+| `LOGS` | Where the logs are in that folder: `sessions/**/*.jsonl`, the name of a single file, or several of these in a tuple |
 | `WORDS` | A few bytes that every useful line has. Other lines are never parsed, which keeps it fast and leaves your prompts alone |
 | `read(line, state)` | Gets one parsed line and gives back a list of `event(...)`, or an empty one. `state` is a dict that's kept for each file, for things like the current model |
 | `limits(account)` | Two functions, or `None` in a place: one that reads what's left from the tool's files, and one that asks the tool. Both give back `result(...)` |

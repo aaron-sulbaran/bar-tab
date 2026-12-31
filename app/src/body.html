@@ -14,12 +14,12 @@
       <button class="sum" id="sum"><span class="t">Total</span><span class="n" id="digits"></span></button>
       <div class="r" style="margin-top:7px"><span id="range"></span><span id="cost"></span></div>
     </div>
-    <div class="strip" id="strip" tabindex="0"><canvas id="lights" width="752" height="100" style="width:376px;height:50px" role="img"></canvas><div class="tip" id="tip" aria-live="polite" hidden></div></div>
+    <div class="strip" id="strip" tabindex="0"><canvas id="lights" width="752" height="100" style="width:376px;height:50px" role="img"></canvas><div class="axis" id="axis" aria-hidden="true"><span></span><span></span><span></span></div><div class="tip" id="tip" aria-live="polite" hidden></div></div>
     <hr>
     <div class="foot"><button id="to-receipts">Receipts</button><button id="to-settings">Settings</button></div>
   </div>
   <div class="screen" id="receipts" hidden>
-    <div class="tabs" id="periods"></div>
+    <div class="when"><div class="tabs" id="periods"></div><div class="steps" id="steps"><button id="older" aria-label="Older" aria-describedby="since"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M4 0h3v2H4zM2 2h3v2H2zM0 4h3v2H0zM2 6h3v2H2zM4 8h3v2H4z"/></svg></button><button id="newer" aria-label="Newer"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M1 0h3v2H1zM3 2h3v2H3zM5 4h3v2H5zM3 6h3v2H3zM1 8h3v2H1z"/></svg></button><div class="tip" id="since"></div></div></div>
     <div class="stage" id="stage">
       <div class="bay" id="bay"><canvas id="slip" role="img"></canvas><div id="spots"></div></div>
       <div id="tools" hidden></div>

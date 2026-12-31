@@ -228,7 +228,10 @@ def codex(root, start, end):
         b'"token_count"',
     )
 
-    for path in files(Path(root) / "sessions", None, start):
+    paths = [path for top in ("sessions", "archived_sessions") if (Path(root) / top).is_dir()
+             for path in files(Path(root) / top, None, start)]
+
+    for path in paths:
         scope = key(str(path))
         name = "unknown"
         previous = None
