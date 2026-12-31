@@ -12,7 +12,8 @@ codesign --verify --strict "$app"
 cmp ../app/widget.html "$app/Contents/Resources/widget.html"
 [ "$(plutil -extract LSUIElement raw "$app/Contents/Info.plist")" = true ]
 [ "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = com.aaronsulbaran.bar-tab ]
-for part in collector running agy_limits; do cmp "../$part.py" "$app/Contents/Resources/$part.py"; done
+for part in collector.py running.py agents/{__init__,base,claude,codex,muse,gemini}.py; do cmp "../$part" "$app/Contents/Resources/$part"; done
+[ -z "$(find "$app" -name __pycache__)" ]
 echo "ok  bundle"
 # The app's own copy finds agents and saves a choice in a made-up home, and leaves the bundle as it was signed.
 mkdir -p "$temp/home/.codex/sessions"; touch "$temp/home/.codex/sessions/1.jsonl"

@@ -125,6 +125,12 @@ function pace(limits, now) {
   return { ahead: Math.round(left - even), out: out < week.resets_at ? out : null };
 }
 
+// How long ago the tool last said what is left, once that is more than ten minutes. Some only say it when they are used.
+function age(limits, now) {
+  const at = Math.min(...(limits?.windows || []).map(w => w.read_at || now));
+  return now - at > 600 && at < Infinity ? until(now, at) : "";
+}
+
 const shownAccounts = () => ACCOUNTS.filter(([id]) => prefs.accounts[id].show);
 
 // Everything the panel shows. Throws on data of the wrong shape, which is how a bad file is noticed.
@@ -138,12 +144,12 @@ function view(data, now) {
     accounts: shownAccounts().map(([id]) => {
       const limits = data.accounts[id]?.limits;
       return { id, name: prefs.accounts[id].name, ...tanks(limits, now), even: evenly(limits, now), pace: pace(limits, now),
-               weekLeft: until((limits?.windows || []).find(w => w.window === "week")?.resets_at, now), stale: limits?.status === "stale",
+               weekLeft: until((limits?.windows || []).find(w => w.window === "week")?.resets_at, now), stale: limits?.status === "stale", read: age(limits, now),
                busy: working.some(s => s.account === id), hours: data.accounts[id]?.hours || [] };
     }),
     working: working.length,
     idle: waiting.length,
-    late: now - data.generated_at > 300 ? "updated " + duration(data.generated_at, now) + " ago" : "",
+    late: now - data.generated_at > 300 ? "Read " + until(now, data.generated_at) + " ago" : "",
     rows: working.map(row),
     resting: waiting.map(row),
   };
@@ -151,14 +157,15 @@ function view(data, now) {
 
 // Tokens written and their price at public API rates, over the accounts that are shown, or of one.
 function total(data, range, only = null) {
-  let written = 0, cost = 0;
+  let written = 0, cost = 0, more = false;  // more: some of it has no public price
   for (const [id] of shownAccounts()) {
     if (only && only !== id) continue;
     const account = data.accounts[id], use = account?.usage?.[range];
     written += use ? use.output : range === "24h" ? (account?.hours || []).slice(-24).reduce((a, b) => a + b, 0) : 0;
     cost += use?.api_cost_usd || 0;
+    more ||= use?.unpriced_tokens > 0;
   }
-  return { written, cost };
+  return { written, cost, more };
 }
 
 // What an account worked on. `all` counts everything it read and wrote.
@@ -229,14 +236,14 @@ function receipt(data, period, only = null) {
   const recap = data?.recaps?.[period];
   if (!recap) return null;
   const lines = [], models = {}, whole = [], all = prefs.slip.count === "all";
-  let sessions = 0, written = 0, cost = 0;
+  let sessions = 0, written = 0, cost = 0, more = false;
   for (const [id] of ACCOUNTS) {
     const own = recap.accounts[id];
     const amount = own && (all ? own.tokens : own.written);
     if (!amount || !prefs.accounts[id].receipt || (only ? only !== id : !prefs.accounts[id].show)) continue;
     const named = prefs.accounts[id].name;
     lines.push({ id, count: own.sessions, name: named === ACCOUNTS.find(a => a[0] === id)[1] ? longName(id) : named, written: amount });
-    sessions += own.sessions; written += amount; cost += own.api_cost_usd;
+    sessions += own.sessions; written += amount; cost += own.api_cost_usd; more ||= own.unpriced_tokens > 0;
     for (const [model, value] of Object.entries(all && own.models_all || own.models)) models[modelName(model)] = (models[modelName(model)] || 0) + value;
     (all && own.bars_all || own.bars).forEach((value, i) => { whole[i] = (whole[i] || 0) + value; });
   }
@@ -245,7 +252,7 @@ function receipt(data, period, only = null) {
   const top = whole.indexOf(Math.max(...whole, 0)), first = new Date(recap.from * 1000);
   return {
     title: PERIODS.find(([id]) => id === period)[1], dates: day ? DAYS[first.getDay()] + " " + from : from === last ? from : from + " to " + last,
-    lines, sessions, written, cost, all, bars: whole, day, off: !!only && !prefs.accounts[only].receipt,
+    lines, sessions, written, cost, more, all, bars: whole, day, off: !!only && !prefs.accounts[only].receipt,
     models: Object.entries(models).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, value]) => ({ name, share: Math.round(value / Object.values(models).reduce((a, b) => a + b) * 100) })).filter(m => m.share > 0),
     busiest: !written ? "" : day ? oclock(top) : period === "month" ? numeric(recap.from + top * 86400 + 43200).slice(0, 5) : DAYS[(top + 1) % 7],
     active: whole.filter(Boolean).length,

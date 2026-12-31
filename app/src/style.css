@@ -5,6 +5,7 @@ body{font:16px/20px "BarTab Narrow",ui-monospace,monospace;-webkit-font-smoothin
 body.page{background:#97a3b3;min-height:100vh;overflow:auto}body.page .root{margin:0 auto}body.page.dark{background:#454f5c}
 .root{width:460px;position:relative;overflow:hidden;padding:0 20px 34px;--ink:#17191d;--sub:#17191dc4;--pale:#17191d1f;--hov:#17191d14;--red:#b3141f;--paper:#eff1f4;--c0:#5b2bb5;--c1:#9c1f70;--c2:#0a5f5a;--c3:#3f4a59;--c4:#174fb3;--c5:#1f6426}
 .root.dark{--ink:#eceef1;--sub:#eceef1bd;--pale:#eceef124;--hov:#eceef11a;--red:#ff8e86;--c0:#c3abff;--c1:#ffa3da;--c2:#76dbd2;--c3:#bac5d4;--c4:#9cc2ff;--c5:#98dd9a}
+.pink,.blue{--red:#a5111b}
 .canary{--paper:#f7dc62}.pink{--paper:#f5b8c8}.blue{--paper:#b3d3f2}.green{--paper:#b9dfb4}
 .dark.white{--paper:#1b1e23}.dark.canary{--paper:#33290a}.dark.pink{--paper:#3b1626}.dark.blue{--paper:#12284a}.dark.green{--paper:#12321f}
 .card{position:relative;width:420px;color:var(--ink);will-change:transform}
@@ -26,14 +27,14 @@ hr{border:0;height:2px;margin:9px 0;background:repeating-linear-gradient(90deg,v
 .up{grid-auto-flow:column;align-items:end}.up b{width:3px;height:14px}.up b:nth-child(2){height:8px}.up b:nth-child(3){height:11px}
 .flat b{height:3px;width:14px}.flat b:nth-child(2){width:8px}.flat b:nth-child(3){width:11px}
 .bars{position:relative}.bars canvas{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
-.account{position:absolute;cursor:pointer;border-radius:4px}.account.stale{opacity:.62}
+.account{position:absolute;cursor:pointer;border-radius:4px}.stale span:not(.name){color:var(--sub)}
 .words{transition:opacity .14s}.words.away{opacity:0}
 .words span{position:absolute;white-space:nowrap;line-height:1;pointer-events:none}
 .name{padding:3px 4px 2px;margin-left:-4px;overflow:hidden;text-overflow:ellipsis}.busy .name{background:var(--ink);color:var(--paper);margin-left:0;padding-right:0;text-overflow:clip}
 .small{font-size:14px;color:var(--sub)}.low{color:var(--red)!important}
 .session{display:grid;grid-template-columns:11px 54px minmax(0,1fr) auto auto;column-gap:9px;align-items:center;height:26px;width:calc(100% + 16px);margin:0 -8px;padding:0 8px;border-radius:7px;cursor:default}
 .session.link{cursor:pointer}.session b,.session span{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.session small{font-size:14px;color:var(--sub);display:none;white-space:nowrap}.session:hover small,.session.pointed small,.full .session small{display:block}.session:not(.link):hover{background:var(--hov)}
+.session small{font-size:14px;color:var(--sub);display:none;white-space:nowrap}.session:hover small,.session.pointed small,.full .session small{display:block}
 .session>:last-child{grid-column:5}.session small{grid-column:4}
 .mark{width:11px;height:11px;display:block;margin-top:-2px}
 .rest{margin:0 -8px}.rest button{height:26px;padding:0 8px;border-radius:7px}.rest button:empty{visibility:hidden}
@@ -82,6 +83,13 @@ input.plain{font:15px/20px -apple-system,sans-serif;padding-top:0}
 .who{display:grid;grid-template-columns:auto 1fr auto;column-gap:14px;align-items:center;margin-bottom:8px}.who .check{margin:0;padding:0}
 .said{display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-items:center;margin-bottom:8px}
 label.line{display:grid;grid-template-columns:92px 1fr;align-items:center;margin-bottom:8px}
+.look{display:grid;grid-template-columns:188px minmax(0,1fr);column-gap:14px;font-size:14px;margin:12px 0 14px}
+.mini{position:relative;height:348px;border-radius:7px;overflow:hidden;background:#97a3b3}.dark .mini{background:#454f5c}.mini:hover{background:#97a3b3}.dark .mini:hover{background:#454f5c}
+.mini .root{position:absolute;top:0;padding:0;overflow:visible;transform-origin:0 0;font-size:16px;pointer-events:none;color:var(--ink)}.mini .sheet{border-radius:0 0 20px 20px}
+.unseen{position:absolute;width:420px;visibility:hidden}
+.side h3{font:inherit;color:var(--sub);line-height:16px;margin:10px 0 3px}.side h3:first-child{margin-top:0}
+.side .pick{gap:5px}.side .pick button{height:30px;flex:1 1 auto;border-radius:6px}.side .rolls button{flex:1 1 0;padding:0}
+#settings .two .check{height:28px}.check:disabled{opacity:.42;cursor:default;background:none}
 /* setup */
 #settings h2,#setup h2{white-space:nowrap}
 #setup p{line-height:21px;margin-bottom:12px}#setup .who{column-gap:12px;grid-template-columns:auto 1fr 142px}#setup .who .small{white-space:nowrap;text-align:right}

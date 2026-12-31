@@ -1,0 +1,22 @@
+name: Add a tool
+description: An agent that Bar Tab doesn't know yet
+labels: [new tool]
+body:
+  - type: input
+    attributes:
+      label: "Which tool?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Where does it keep its logs, and does it count tokens in them?
+      description: One line of such a log helps most. Replace every value with a made-up one first, because logs hold your prompts.
+  - type: textarea
+    attributes:
+      label: "How does it tell you what's left of your plan?"
+      placeholder: a command, a file, or not at all
+  - type: checkboxes
+    attributes:
+      label: "Would you like to build it?"
+      options:
+        - label: Yes, and CONTRIBUTING.md shows how

@@ -12,12 +12,10 @@ It never reads saved logins and never starts a model turn. History comes from th
 tools already write; limits come from the tools' own commands or files. Reading rules for the
 logs follow T3 Code (pingdotgg/t3code, MIT) and CodexBar (steipete/CodexBar, MIT).
 """
-import fcntl, fnmatch, functools, glob, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, threading, time, urllib.request
+import fcntl, fnmatch, functools, glob, json, os, re, shutil, sqlite3, sys, threading, time, urllib.request
 from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
-import agy_limits
-
-HOME = os.environ.get("AGENT_USAGE_USER_HOME") or os.path.expanduser("~")
+from agents import AGENTS
+from agents.base import HOME, TURN, account_path, event, home, installed, number, result, seconds, window
 DATA = os.environ.get("AGENT_USAGE_DATA") or os.path.join(HOME, ".local/share/agent-usage")
 CONFIG = os.path.join(DATA, "accounts.json")
 PLACES = os.path.join(DATA, "places.json")
@@ -29,35 +27,16 @@ MARKERS = {}
 BUILTIN_CONTAINERS = ("Desktop", "Documents", "Developer", "Projects", "projects", "Code", "code", "src", "dev",
                       "repos", "Repos", "GitHub", "github", "workspace")
 CONTAINERS = list(BUILTIN_CONTAINERS)
-TOOLS = ("claude", "codex", "muse", "antigravity")
-DEFAULT_HOMES = {"claude": ".claude", "codex": ".codex", "muse": ".local/share/muse", "antigravity": ".cache/agy-worker"}
-BASE_NAMES = {"claude": "Claude", "codex": "Codex", "muse": "Muse", "antigravity": "Gemini"}
+READERS = {ident: (tool.LOGS, tool.WORDS, tool.read) for ident, tool in AGENTS.items()}
 SCHEMA = """
 create table if not exists files(path text primary key, size integer, mtime real, offset integer, state text);
 create table if not exists events(
   key text primary key, account text, ts integer, model text, folder text, session text,
   input integer, cache_read integer, cache_write integer, cache_write_1h integer, output integer);
 create index if not exists events_ts on events(ts);
+create table if not exists readings(
+  account text, window text, resets_at integer, used_pct real, read_at integer, primary key(account, window, resets_at));
 """
-
-
-def home(*parts):
-    return os.path.join(HOME, *parts)
-
-
-def number(value):
-    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
-
-
-def seconds(stamp):
-    try:
-        return int(datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp())
-    except (AttributeError, ValueError):
-        return None
-
-
-def account_path(value):
-    return value if os.path.isabs(value) else home(value)
 
 
 def relative_home(path):
@@ -104,123 +83,11 @@ def worktree_owner(folder):
     return None if target.startswith(folder + os.sep) else project_name(target)
 
 
-# ---- log readers: each takes one parsed line plus a small per-file state, and returns events ----
-
-def event(key, ts, model, cwd, session, uncached, cache_read, cache_write, cache_write_1h, output):
-    return {"key": key, "ts": ts, "model": model, "folder": cwd or "", "session": session or "",
-            "input": uncached, "cache_read": cache_read, "cache_write": cache_write,
-            "cache_write_1h": cache_write_1h, "output": output}
-
-
-def read_claude(line, state):
-    message = line.get("message")
-    if line.get("type") != "assistant" or not isinstance(message, dict):
-        return []
-    usage, model, ts = message.get("usage"), message.get("model"), seconds(line.get("timestamp"))
-    if not isinstance(usage, dict) or not message.get("id") or not model or model == "<synthetic>" or ts is None:
-        return []
-
-    def one(key, model, u):
-        split = u.get("cache_creation") or {}
-        long = number(split.get("ephemeral_1h_input_tokens"))
-        written = max(number(u.get("cache_creation_input_tokens")), long + number(split.get("ephemeral_5m_input_tokens")))
-        return event(key, ts, model, line.get("cwd"), line.get("sessionId"), number(u.get("input_tokens")),
-                     number(u.get("cache_read_input_tokens")), written - long, long, number(u.get("output_tokens")))
-    # One message is logged once per content block, and copied into forked sessions: count its id once.
-    base = "claude:" + message["id"]
-    found = [one(base, model, usage)]
-    for i, step in enumerate(usage.get("iterations") or []):
-        # Calls to an advisor model are missing from the message's own totals.
-        if isinstance(step, dict) and "advisor" in str(step.get("type")) and step.get("model"):
-            found.append(one("%s:%d" % (base, i), step["model"], step))
-    return found
-
-
-def read_codex(line, state):
-    kind, payload = line.get("type"), line.get("payload")
-    if not isinstance(payload, dict):
-        return []
-    if kind == "session_meta":
-        state.setdefault("session", payload.get("id"))
-        state.setdefault("cwd", payload.get("cwd"))
-    elif kind == "turn_context":
-        state["model"], state["cwd"] = payload.get("model"), payload.get("cwd") or state.get("cwd")
-    elif kind == "token_usage_record" and payload.get("response_id"):
-        state["records"] = True
-        return codex_event("codex:" + payload["response_id"], line, payload.get("usage"), state)
-    elif kind == "event_msg" and payload.get("type") == "token_count" and not state.get("records"):
-        # Older logs have no per-request record. The running total tells repeats apart.
-        info = payload.get("info") or {}
-        total = (info.get("total_token_usage") or {}).get("total_tokens")
-        if total:
-            return codex_event("codex:%s:%s" % (state.get("session"), total), line, info.get("last_token_usage"), state)
-    return []
-
-
-def codex_event(key, line, usage, state):
-    ts = seconds(line.get("timestamp"))
-    if not isinstance(usage, dict) or ts is None:
-        return []
-    total = number(usage.get("input_tokens"))
-    read = min(total, number(usage.get("cached_input_tokens")))
-    written = min(total - read, number(usage.get("cache_write_input_tokens")))
-    output = number(usage.get("output_tokens"))
-    if not total and not output:
-        return []
-    return [event(key, ts, state.get("model") or "unknown", state.get("cwd"), state.get("session"),
-                  total - read - written, read, written, 0, output)]
-
-
-def read_muse(line, state):
-    payload = line.get("payload")
-    if not isinstance(payload, dict):
-        return []
-    if not state.get("cwd"):
-        record = payload.get("record")
-        for part in (payload, record if isinstance(record, dict) else {}):
-            if isinstance(part.get("cwd"), str):
-                state["cwd"] = part["cwd"]
-    inner = payload.get("event")
-    if not isinstance(inner, dict) or inner.get("kind") not in ("model_completed", "automated_review_completed"):
-        return []
-    usage, model, at = inner.get("usage"), inner.get("model"), line.get("recorded_at")
-    if not isinstance(usage, dict) or not isinstance(at, int):
-        return []
-    model = model.get("model_id") if isinstance(model, dict) else model
-    total = number(usage.get("input_tokens"))
-    cached = next((usage[k] for k in ("cache_read_tokens", "cached_input_tokens", "cached_tokens") if usage.get(k) is not None), 0)
-    read = min(total, number(cached))
-    written = min(total - read, number(usage.get("cache_write_tokens")))
-    key = "muse:" + str(payload.get("source_run_record_id") or line.get("id"))
-    return [event(key, at // 1_000_000, model or "unknown", state.get("cwd"), (line.get("stream") or {}).get("id"),
-                  total - read - written, read, written, 0, number(usage.get("output_tokens")))]
-
-
-def read_agy(line, state):
-    """One line per job the agy worker ran. Output already counts thinking; cached reads are not part of input."""
-    job, ts = line.get("job"), seconds(line.get("at"))
-    uncached, cached = number(line.get("input_tokens")), number(line.get("cache_read_tokens"))
-    output = number(line.get("output_tokens"))
-    if not job or ts is None or not (uncached or output):
-        return []
-    return [event("agy:%s" % job, ts, line.get("model") or "Antigravity default", line.get("repo"),
-                  line.get("conversation") or job, uncached, cached, 0, 0, output)]
-
-
-READERS = {
-    # account tool: (log pattern under its home, words a useful line must contain, reader)
-    "claude": ("projects/**/*.jsonl", (b'"usage"',), read_claude),
-    "codex": ("sessions/**/*.jsonl", (b'"session_meta"', b'"turn_context"', b'"token_usage_record"', b'"token_count"'), read_codex),
-    "muse": ("sessions/**/session.jsonl", (b'_completed"', b'"cwd"'), read_muse),
-    "antigravity": ("ledger.jsonl", (b'"total_tokens"',), read_agy),
-}
-
-
 # ---- accounts: accounts.json, finding agents, and putting a choice to work ----
 
 def log_files(base, tool):
     """Log files of one tool under a folder. Symlinked folders inside are not followed."""
-    top, _, name = READERS[tool][0].rpartition("/**/")
+    top, _, name = AGENTS[tool].LOGS.rpartition("/**/")
     if not top:
         return [path for path in [os.path.join(base, name)] if os.path.isfile(path)]
     return [os.path.join(root, file) for root, _, files in os.walk(os.path.join(base, top)) for file in files if fnmatch.fnmatch(file, name)]
@@ -238,14 +105,15 @@ def log_info(base, tool):
 
 def _found_account(tool, folder):
     """What a folder with logs is called: .claude-side is Claude Side. Only a guess, the person can change it."""
+    mod = AGENTS[tool]
     plain = os.path.basename(os.path.normpath(folder)).lstrip(".")
     known = re.fullmatch("(?:%s)(?:[-_](.*))?" % {"antigravity": "antigravity|agy"}.get(tool, tool), plain, re.S)
     rest = (known.group(1) or "") if known else plain
-    if folder == home(DEFAULT_HOMES[tool]) or plain == "agy-worker":
+    if folder == home(mod.HOME) or plain == os.path.basename(mod.HOME).lstrip("."):
         rest = ""
     words = [w for w in re.split(r"[-_\s]+", rest) if w]
-    human, base = " ".join(w[0].upper() + w[1:] for w in words), BASE_NAMES[tool]
-    label = base + " " + human if human else {"claude": "Claude Code", "muse": "Muse Code"}.get(tool, base)
+    human, base = " ".join(w[0].upper() + w[1:] for w in words), mod.NAME
+    label = base + " " + human if human else mod.LABEL
     private = bool({w.lower() for w in words} & {"work", "corp", "company", "office", "client", "job"})
     logs, last = log_info(folder, tool)
     return {"id": re.sub(r"[^a-z0-9]+", "-", (tool + "-" + rest).lower()).strip("-")[:36].rstrip("-"),
@@ -273,7 +141,7 @@ def _clean_accounts(accounts, there=None):
         if not isinstance(label, str) or not label.strip() or len(label.strip()) > 24:
             raise ValueError("an account label is missing or too long")
         tool = account.get("tool")
-        if tool not in TOOLS:
+        if not isinstance(tool, str) or tool not in AGENTS:
             raise ValueError("an account tool is not known")
         folder = account.get("home")
         if not isinstance(folder, str) or not folder.strip():
@@ -331,9 +199,11 @@ def _around():
         entries = sorted(os.listdir(HOME))
     except OSError:
         entries = []
-    return ([("claude", ".claude")] + [("claude", e) for e in entries if e.startswith((".claude-", ".claude_"))]
-            + [("codex", ".codex")] + [("codex", e) for e in entries if e.startswith(".codex-")]
-            + [(tool, DEFAULT_HOMES[tool]) for tool in ("muse", "antigravity")])
+    found = []
+    for tool, mod in AGENTS.items():
+        found.append((tool, mod.HOME))
+        found += [(tool, e) for e in entries if any(fnmatch.fnmatch(e, pattern) for pattern in mod.MORE)]
+    return found
 
 
 def find(folder=None):
@@ -357,7 +227,8 @@ def find(folder=None):
         add(tool, home(place))
     if folder is None:
         return saved + fresh
-    place = next(filter(None, (add(tool, os.path.normpath(account_path(folder))) for tool in ("claude", "muse", "codex", "antigravity"))), None) if folder else None  # Muse before Codex, whose rule fits both
+    order = [t for t in ("claude", "muse", "codex", "antigravity") if t in AGENTS] + [t for t in AGENTS if t not in ("claude", "muse", "codex", "antigravity")]
+    place = next(filter(None, (add(tool, os.path.normpath(account_path(folder))) for tool in order)), None) if folder else None  # Muse before Codex, whose rule fits both
     return [a for a in saved + fresh if _place(a) == place]
 
 
@@ -454,9 +325,10 @@ def scan(db, days, tell=None):
     cutoff = time.time() - days * 86400
     todo = []
     for account, info in ACCOUNTS.items():
-        if info["tool"] not in READERS:
+        mod = AGENTS.get(info["tool"])
+        if mod is None:
             continue
-        pattern, words, reader = READERS[info["tool"]]
+        pattern, words, reader = mod.LOGS, mod.WORDS, mod.read
         for path in glob.glob(os.path.join(glob.escape(account_path(info["home"])), pattern), recursive=True):
             try:
                 if os.path.getmtime(path) >= cutoff and _changed(db, path):
@@ -492,8 +364,24 @@ def load_prices():
         return {}
 
 
-def price_of(prices, model):
-    return next((prices[k] for k in (model, "meta/" + model, "openai/" + model) if k in prices), None)
+def price_of(prices, model, over=0):
+    """What a model costs. `over` names the step, in thousands of tokens, from which a long request costs more."""
+    rates = next((prices[k] for k in (model, "meta/" + model, "openai/" + model) if k in prices), None)
+    if not rates or not over:
+        return rates
+    end = "_above_%dk_tokens" % over
+    return dict(rates, **{k[:-len(end)]: v for k, v in rates.items() if k.endswith(end)})
+
+
+def long_requests(db, prices):
+    """Gives SQL a function: the price step a request of this size falls under, or 0."""
+    steps = {}
+
+    def over(model, size):
+        if model not in steps:
+            steps[model] = sorted(int(m.group(1)) for m in map(re.compile(r"input_cost_per_token_above_(\d+)k_tokens").fullmatch, price_of(prices, model) or ()) if m)
+        return max((step for step in steps[model] if size > step * 1000), default=0)
+    db.create_function("over", 2, over)
 
 
 def cost(rates, input, cache_read, cache_write, cache_write_1h, output):
@@ -506,183 +394,21 @@ def cost(rates, input, cache_read, cache_write, cache_write_1h, output):
 
 # ---- limits ----
 
-def window(name, used, resets_at, read_at, now=None):
-    """A window whose reset time has passed is empty again, whatever was read before."""
-    now = now or time.time()
-    if used is None:
-        return None
-    expired = bool(resets_at) and resets_at <= now
-    return {"window": name, "used_pct": 0 if expired else round(used, 1), "resets_at": None if expired else resets_at,
-            "read_at": int(read_at)}
-
-
-def result(windows, note=None):
-    windows = [w for w in windows if w]
-    return {"status": "ok" if windows else "unknown", "windows": windows, "note": note}
-
-
-def from_claude_cache(path):
-    """Claude Code saves the last limits it saw. Asking its server often gets the account refused."""
-    cache = json.load(open(path)).get("cachedUsageUtilization") or {}
-    limits, read_at = cache.get("utilization") or {}, cache.get("fetchedAtMs", 0) / 1000
-    return [window(label, (limits.get(key) or {}).get("utilization"), seconds((limits.get(key) or {}).get("resets_at")), read_at)
-            for key, label in (("five_hour", "5h"), ("seven_day", "week"))]
-
-
-USAGE_LINE = re.compile(r"Current (session|week \(all models\)): (\d+(?:\.\d+)?)% used(?:[^\n]*?resets ([^\n(]+?) *\(([^)\n]+)\))?")
-
-
-def reset_time(text, zone, now):
-    """"4:30pm", "Dec 28 at 4:30pm" or "Jan 1, 2027 at 1pm" in the named zone, as epoch seconds."""
-    found = re.fullmatch(r"(?:([A-Z][a-z]{2}) (\d+)(?:, (\d{4}))? at )?(\d+)(?::(\d+))?(am|pm)", text.strip())
-    if not found:
-        return None
-    month, day, year, hour, minute, half = found.groups()
-    today = datetime.fromtimestamp(now, ZoneInfo(zone))
-    when = today.replace(hour=int(hour) % 12 + (12 if half == "pm" else 0), minute=int(minute or 0), second=0, microsecond=0)
-    if month:
-        when = when.replace(month=time.strptime(month, "%b").tm_mon, day=int(day), year=int(year or today.year))
-        if not year and when.timestamp() < now - 180 * 86400:
-            when = when.replace(year=today.year + 1)
-    elif when.timestamp() < now:
-        return int(when.timestamp()) + 86400
-    return int(when.timestamp())
-
-
-def claude_usage_windows(text, now):
-    found = []
-    for name, used, resets, zone in USAGE_LINE.findall(text or ""):
-        found.append(window("5h" if name == "session" else "week", float(used),
-                            reset_time(resets, zone, now) if resets else None, now, now))
-    return result(found, None if found else "Claude Code answered /usage in a shape this collector does not know yet")
-
-
-def installed(name):
-    own = home(".local/bin", name)
-    return own if os.path.isfile(own) else shutil.which(name) or own
-
-
-def ask_claude(folder):
-    """Claude Code answers /usage itself: no model turn and no cost. It keeps the sign-in to itself."""
-    folder = account_path(folder)
-    claude = installed("claude")
-    if not os.path.isfile(claude):
-        return result([], "Claude Code is not installed")
-    env = {k: v for k, v in os.environ.items()
-           if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDECODE", "CLAUDE_CONFIG_DIR")}
-    if os.path.normpath(folder) != os.path.normpath(home(".claude")):
-        env["CLAUDE_CONFIG_DIR"] = folder
-    with tempfile.TemporaryDirectory() as empty:
-        out = subprocess.run([claude, "-p", "/usage", "--output-format", "json", "--no-session-persistence", "--strict-mcp-config"],
-                             capture_output=True, text=True, timeout=45, stdin=subprocess.DEVNULL, cwd=empty, env=env).stdout
-    reply = json.loads(out)
-    if reply.get("num_turns") or reply.get("total_cost_usd"):
-        return result([], TURN)
-    return claude_usage_windows(reply.get("result"), time.time())
-
-
-def claude_cache_path(folder):
-    folder = account_path(folder)
-    return home(".claude.json") if os.path.normpath(folder) == os.path.normpath(home(".claude")) else os.path.join(folder, ".claude.json")
-
-
-def saved_claude_limits(folder):
-    folder = account_path(folder)
-    options = []
-    try:
-        saved = json.load(open(os.path.join(folder, "limits.json")))
-        options.append([window(label, saved[key]["utilization"] * 100, saved[key].get("resetsAt"), saved["at"])
-                        for key, label in (("five_hour", "5h"), ("seven_day", "week")) if key in saved])
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        pass
-    try:
-        options.append(from_claude_cache(claude_cache_path(folder)))
-    except (OSError, ValueError, TypeError, AttributeError):
-        pass
-    options = [[w for w in o if w] for o in options]
-    best = max((o for o in options if o), key=lambda o: o[0]["read_at"], default=[])
-    return result(best)
-
-
-def limits_codex(folder=None):
-    """Asks Codex's own app server. This reads the account and starts no turn."""
-    env = None
-    if folder is not None:
-        folder = account_path(folder)
-        if os.path.normpath(folder) != os.path.normpath(home(".codex")):
-            env = dict(os.environ, CODEX_HOME=folder)
-    child = subprocess.Popen(["codex", "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, text=True, cwd=tempfile.gettempdir(), env=env)
-    timer = threading.Timer(25, child.kill)
-    timer.start()
-
-    def send(message):
-        child.stdin.write(json.dumps(message) + "\n")
-        child.stdin.flush()
-    try:
-        send({"id": 1, "method": "initialize", "params": {"clientInfo": {"name": "agent-usage", "version": "0.1"}}})
-        for raw in child.stdout:
-            reply = json.loads(raw)
-            if reply.get("id") == 1:
-                send({"method": "initialized"})
-                send({"id": 2, "method": "account/rateLimits/read"})
-            elif reply.get("id") == 2:
-                return codex_windows((reply.get("result") or {}).get("rateLimits") or {}, time.time())
-    finally:
-        timer.cancel()
-        child.kill()
-        child.wait()
-    return result([], "Codex gave no answer")
-
-
-def codex_windows(limits, now):
-    found = []
-    for part in (limits.get("primary"), limits.get("secondary")):
-        if part:
-            name = {300: "5h", 10080: "week"}.get(part.get("windowDurationMins"), "%s min" % part.get("windowDurationMins"))
-            found.append(window(name, part.get("usedPercent"), part.get("resetsAt"), now, now))
-    return result(found)
-
-
-def limits_muse():
-    out = subprocess.run(["muse", "usage", "--json"], capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL,
-                         env=dict(os.environ, MUSE_NO_AUTO_UPDATE="1"), cwd=tempfile.gettempdir()).stdout
-    return muse_windows(json.loads(out), time.time())
-
-
-def muse_windows(reply, now):
-    allowance = reply.get("allowance")
-    if not allowance:
-        return result([], reply.get("hint") or "Muse sent no numbers")
-    found = []
-    for key, name in (("window", "5h"), ("weekly", "week")):
-        part = allowance.get(key) or {}
-        resets = part.get("resetsAtMs")
-        found.append(window(name, part.get("usedPercent"), resets / 1000 if resets else None, now, now))
-    return result(found, None if any(found) else "Muse answered in a shape this collector does not know yet")
-
-
-def limits_antigravity():
-    return agy_limits.limits(installed("agy"))
-
-
 def build_limits():
     """For each account a pair: what its files say, and what its tool says when asked. Either can be missing."""
-    built, asked_muse = {}, False
+    built, seen = {}, set()
     for account, info in ACCOUNTS.items():
-        tool, folder = info["tool"], account_path(info["home"])
-        if tool == "claude":
-            built[account] = (None if info["limits"] == "ask" else functools.partial(saved_claude_limits, folder),
-                              None if info["limits"] == "saved" else functools.partial(ask_claude, folder))
-        elif tool == "muse" and asked_muse:
-            built[account] = (lambda: result([], "only the first Muse account can be asked"), None)
-        else:
-            built[account] = (None, {"codex": functools.partial(limits_codex, folder), "muse": limits_muse, "antigravity": limits_antigravity}[tool])
-            asked_muse = asked_muse or tool == "muse"
+        tool = AGENTS.get(info["tool"])
+        if tool is None:
+            continue
+        if getattr(tool, "ONE", False) and info["tool"] in seen:
+            built[account] = (lambda tool=tool: result([], "only the first %s account can be asked" % tool.NAME), None)
+            continue
+        seen.add(info["tool"])
+        built[account] = tool.limits(info)
     return built
 
 
-TURN = "asking for usage started a model turn, so it is not asked again today"
 ASK_EVERY = 5 * 60  # tools that have to be asked are asked at most this often; files can be read on every run
 
 
@@ -716,6 +442,17 @@ def all_limits(previous):
     return found
 
 
+def keep_readings(db, limits):
+    """The last thing a tool said about each week and each 5 hours. It can't be asked for again once they are over."""
+    for account, found in limits.items():
+        for w in found["windows"] if found["status"] in ("ok", "stale") else []:
+            if w["resets_at"] and w["used_pct"] is not None:
+                at = round(w["resets_at"] / 600) * 600  # some tools move it by a few seconds
+                db.execute("""insert into readings values(?,?,?,?,?) on conflict(account, window, resets_at) do update
+                    set used_pct=excluded.used_pct, read_at=excluded.read_at where excluded.read_at > read_at""", (account, w["window"], at, w["used_pct"], w["read_at"]))
+    db.commit()
+
+
 # ---- output ----
 
 COLUMNS = "input, cache_read, cache_write, cache_write_1h, output"
@@ -725,11 +462,12 @@ def totals(db, prices, since):
     """Groups history by account, project, model and day in one pass."""
     fresh = lambda: {"tokens": 0, "output": 0, "messages": 0, "api_cost_usd": 0.0, "unpriced_tokens": 0}
     out = {}
-    rows = db.execute("""select account, folder, model, date(ts,'unixepoch','localtime'), count(*), %s from events
-        where ts >= ? group by 1,2,3,4""" % ", ".join("sum(%s)" % c for c in COLUMNS.split(", ")), (since,))
-    for account, folder, model, day, messages, *tokens in rows:
+    long_requests(db, prices)
+    rows = db.execute("""select account, folder, model, date(ts,'unixepoch','localtime'), over(model, input+cache_read+cache_write+cache_write_1h), count(*), %s from events
+        where ts >= ? group by 1,2,3,4,5""" % ", ".join("sum(%s)" % c for c in COLUMNS.split(", ")), (since,))
+    for account, folder, model, day, over, messages, *tokens in rows:
         project = project_name(folder)
-        rates = price_of(prices, model)
+        rates = price_of(prices, model, over)
         spent = cost(rates, *tokens) if rates else 0
         entry = out.setdefault(account, dict(fresh(), projects={}, models={}, days={}))
         for bucket in (entry, entry["projects"].setdefault(project, fresh()), entry["models"].setdefault(model, fresh()),
@@ -776,12 +514,13 @@ def recaps(db, prices, now, zone=None):
                ("month", first, midnight(first), int(now), now, (next_month - first).days, False)]
     out = {name: {"from": start, "to": end, "accounts": {}} for name, _, start, end, _, _, _ in periods}
     sessions = {name: {} for name, *_ in periods}
-    rows = db.execute("""select account, model, folder, session, ts/900, %s from events
-        where ts >= ? and ts < ? group by 1,2,3,4,5""" % ", ".join("sum(%s)" % c for c in COLUMNS.split(", ")),
+    long_requests(db, prices)
+    rows = db.execute("""select account, model, folder, session, ts/900, over(model, input+cache_read+cache_write+cache_write_1h), %s from events
+        where ts >= ? and ts < ? group by 1,2,3,4,5,6""" % ", ".join("sum(%s)" % c for c in COLUMNS.split(", ")),
                       (min(p[2] for p in periods), now))
-    for account, model, folder, session, bucket, *tokens in rows:
+    for account, model, folder, session, bucket, over, *tokens in rows:
         ts, when = bucket * 900, local(bucket * 900)
-        rates = price_of(prices, model) if model else None
+        rates = price_of(prices, model, over) if model else None
         spent, total, output = cost(rates, *tokens) if rates else 0, sum(tokens), tokens[-1]
         project = project_name(folder)
         for name, first_day, start, _, end, count, hourly in periods:
@@ -853,6 +592,7 @@ def collect(days):
             scan(db, days, tell)
             prices, now = load_prices(), time.time()
             limits = all_limits(read_last())
+            keep_readings(db, limits)
             ranges = {"24h": totals(db, prices, now - 86400), "7d": totals(db, prices, now - 7 * 86400), "30d": totals(db, prices, now - 30 * 86400)}
             hours = by_hour(db, now)
             write_json(os.path.join(DATA, "usage.json"), {

@@ -10,14 +10,18 @@ trap 'rm -rf "$temp"' EXIT
 
 app="build/Bar Tab.app"
 resources="$app/Contents/Resources"
+rm -rf "$resources"  # nothing from an older build gets signed
 mkdir -p "$resources" "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/"
 cp ../app/widget.html "$resources/"
-cp ../collector.py ../running.py ../agy_limits.py "$resources/"
+cp ../collector.py ../running.py "$resources/"
+mkdir -p "$resources/agents"
+cp ../agents/*.py "$resources/agents/"
 flags=(-O -warnings-as-errors -swift-version 6 -target arm64-apple-macosx13.0 -module-cache-path "$CLANG_MODULE_CACHE_PATH")
 # CoreAudioTypes is a headers-only framework in the Command Line Tools SDK.
 swiftc "${flags[@]}" -whole-module-optimization -Xfrontend -disable-autolink-framework -Xfrontend CoreAudioTypes \
     Sources/{Logic,Usage,Panel,Bridge,Status,Menu,Presence,NotePanel,Collector,Paste,main}.swift -o "$app/Contents/MacOS/Bar Tab"
 swiftc "${flags[@]}" -parse-as-library Sources/Icon.swift -o "$temp/icon"
-"$temp/icon" "$resources/BarTab.icns"
+"$temp/icon" "$temp/BarTab.iconset"
+iconutil -c icns -o "$resources/BarTab.icns" "$temp/BarTab.iconset"
 codesign --force --sign "${BAR_TAB_SIGN:--}" "$app"

@@ -1,0 +1,20 @@
+name: A number is wrong
+description: Bar Tab says something else than the tool does
+labels: [accuracy]
+body:
+  - type: input
+    attributes:
+      label: "Which tool, and which version of it?"
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What does Bar Tab say, and what does the tool say?
+      description: Please look over a screenshot for project names first.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What does the accuracy check say?
+      description: Run `python3 accuracy/check.py` in a copy of this repository. It prints counts and percentages, no names and no text from your sessions.
+      render: text

@@ -1,0 +1,38 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  counting:
+    # 3.9 is what most Macs have.
+    strategy:
+      matrix:
+        python: ["3.9", "3.14"]
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python3 tests/test_collector.py
+      - run: python3 tests/test_running.py
+      - run: python3 tests/test_gemini.py
+      - run: python3 tests/test_check.py
+  app:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: python3 app/build.py --check
+      - run: node tests/widget.test.mjs
+      - run: mac/tests/run.sh

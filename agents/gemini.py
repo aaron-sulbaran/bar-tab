@@ -1,9 +1,35 @@
-"""Reads Antigravity's quota from `agy usage --json`.
+"""Gemini through Antigravity: jobs from the agy worker ledger, quota from `agy usage --json`.
 
-Named agy_limits because Python's standard library has an `antigravity` module that opens a browser.
+The file is gemini because Python's standard library has an `antigravity` module that opens a browser.
 """
-from datetime import datetime, timezone
 import json, math, os, subprocess, tempfile, time
+from datetime import datetime, timezone
+from . import base
+from .base import number, seconds
+
+ID = "antigravity"
+NAME = "Gemini"
+LABEL = "Gemini"
+HOME = ".cache/agy-worker"
+MORE = ()
+LOGS = "ledger.jsonl"
+WORDS = (b'"total_tokens"',)
+
+
+def read(line, state):
+    """One line per job the agy worker ran. Output already counts thinking; cached reads are not part of input."""
+    job, ts = line.get("job"), seconds(line.get("at"))
+    uncached, cached = number(line.get("input_tokens")), number(line.get("cache_read_tokens"))
+    output = number(line.get("output_tokens"))
+    if not job or ts is None or not (uncached or output):
+        return []
+    return [base.event("agy:%s" % job, ts, line.get("model") or "Antigravity default", line.get("repo"),
+                       line.get("conversation") or job, uncached, cached, 0, 0, output)]
+
+
+def limits(account):
+    return (None, lambda: quota(base.installed("agy")))
+
 
 TIMEOUT = 25
 DROP_ENV = ("GEMINI_API_KEY", "GOOGLE_API_KEY", "AGY_ADC_AUTH")
@@ -60,7 +86,7 @@ def _run(agy_path, *args):
                               text=True, timeout=TIMEOUT, cwd=cwd, env=env)
 
 
-def limits(agy_path, now=None):
+def quota(agy_path, now=None):
     if not agy_path or not os.path.isfile(agy_path):
         return _unknown("not set up yet")
     if _run(agy_path, "login", "--status").returncode != 0:

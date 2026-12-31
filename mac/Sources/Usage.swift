@@ -7,6 +7,7 @@ final class Usage {
     private var lastNow: TimeInterval?
     private(set) var names: [String] = []
     private(set) var bars: [Int?] = []
+    private(set) var blocked: [Bool] = []  // has some of the week, but nothing for the next hours
     var low: Bool { bars.contains { ($0 ?? 100) <= 15 } }
     var date: Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
 
@@ -26,13 +27,14 @@ final class Usage {
               const before = previous;
               previous = data;  // first, so that one bad comparison never stops the next ones
               const messages = before && text !== null ? notes(before, data, now) : [];
-              return {bars, messages, names};
+              return {bars, messages, names, blocked: shown.map(a => a.week > 0 && a.five === 0)};
             }
             """)
     }
 
     private func apply(_ result: JSValue) {
         bars = result.forProperty("bars").toArray().map { $0 as? Int }
+        blocked = result.forProperty("blocked")?.toArray() as? [Bool] ?? []
         if let list = result.forProperty("names")?.toArray() as? [String] { names = list }
     }
 

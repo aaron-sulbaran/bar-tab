@@ -90,7 +90,7 @@ extension App {
         button.effectiveAppearance.performAsCurrentDrawingAppearance {
             if usage.low { ink = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor }
         }
-        let image = NSImage(size: NSSize(width: max(18, weeks.count * 4 - 1), height: 18), flipped: false) { [ink] _ in
+        let image = NSImage(size: NSSize(width: max(18, weeks.count * 4 - 1), height: 18), flipped: false) { [ink, blocked = usage.blocked] _ in
             for (i, week) in weeks.enumerated() {
                 let rect = NSRect(x: i * 4, y: 3, width: 3, height: 12)
                 let path = NSBezierPath(roundedRect: rect, xRadius: 1, yRadius: 1)
@@ -99,14 +99,19 @@ extension App {
                 color.withAlphaComponent(0.28).setFill(); path.fill()
                 NSGraphicsContext.saveGraphicsState()
                 path.addClip(); color.setFill()
-                NSRect(x: rect.minX, y: 3, width: 3, height: Bars.height(week, of: 12)).fill()
+                let fill = NSRect(x: rect.minX, y: 3, width: 3, height: Bars.height(week, of: 12))
+                if blocked.indices.contains(i), blocked[i] {  // every other line, as its bar in the panel
+                    for y in stride(from: fill.minY, to: fill.maxY, by: 2) { NSRect(x: fill.minX, y: y, width: 3, height: 1).fill() }
+                } else { fill.fill() }
                 NSGraphicsContext.restoreGraphicsState()
             }
             return true
         }
         image.isTemplate = !usage.low
         button.image = image; button.alphaValue = paused ? 0.45 : 1
-        let labels = zip(usage.names, weeks).map { name, week in name + (week.map { " \($0) percent" } ?? " no reading") }
+        let labels = zip(usage.names, weeks).enumerated().map { i, one in
+            one.0 + (one.1.map { " \($0) percent" } ?? " no reading") + (usage.blocked.indices.contains(i) && usage.blocked[i] ? " but no 5 hours" : "")
+        }
         button.setAccessibilityLabel(labels.isEmpty ? "Bar Tab" : labels.joined(separator: ", ") + " left this week")
     }
 }

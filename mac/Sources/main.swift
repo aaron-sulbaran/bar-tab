@@ -99,10 +99,10 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
                 collector.startCollect()
             }
         }
-        let previous = usage.bars, expired = pauseEnd.map { $0 <= now } ?? false
+        let previous = usage.bars, blocked = usage.blocked, expired = pauseEnd.map { $0 <= now } ?? false
         if expired { settings.removeObject(forKey: "pause") }
         let messages = usage.update(now)
-        if expired || previous != usage.bars { drawIcon() }
+        if expired || previous != usage.bars || blocked != usage.blocked { drawIcon() }
         deliver(messages)
     }
 

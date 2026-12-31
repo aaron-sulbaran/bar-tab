@@ -135,7 +135,21 @@ Then copy it, save it or post it on X. X doesn't take a picture from a link, so 
 
 Agents read far more than they write. "Written" counts only what an agent wrote. "All" also counts everything it read, and most of that is the same conversation, read again with every step. Both are true, so the receipt always says which one it shows.
 
-The dollars are what the same tokens would have cost at API prices. That isn't what you paid.
+The dollars are what the same tokens would have cost at API prices. That isn't what you paid. A plus sign means that some of the models have no public price.
+
+### How accurate it is
+
+I compared it with three things:
+
+| Compared with | Result |
+| --- | --- |
+| The exact totals Claude Code gives at the end of a run | The same in all 121 runs, to the token and to the cent |
+| The running total Codex keeps in its logs | The same in 563 of 564 sessions. In the other one, the log has a request that the running total leaves out |
+| A second counter, which another AI model wrote without seeing this one | The same for Codex and Muse Code over 30 days. 0.02% apart for Claude Code over a week, because Bar Tab remembers answers whose logs are gone by now |
+
+Claude Code makes some small calls that it doesn't write to its logs, so those are missing. So is whatever you do in a browser or on another computer. What's left of a plan isn't counted at all. It's the number the tool itself gives.
+
+You can [run the same check](CONTRIBUTING.md#check-the-numbers) on your own logs.
 
 ## Set it up
 
@@ -159,7 +173,9 @@ An account with a name like "work" or "client" starts out as private. It has a b
 | **Paper** | white, yellow, pink, blue, green | white |
 | **Ink** | black, or a color for each account | black |
 
-It follows your Mac's light and dark mode. Right-click the icon to pin it to your desktop, pause the notes or open it at login. Control Option T opens it from anywhere.
+In Settings a small copy of your tab stands beside the choices. Point at one and you see it there before you pick it.
+
+Bar Tab follows your Mac's light and dark mode. Right-click the icon to pin it to your desktop, pause the notes or open it at login. Control Option T opens it from anywhere.
 
 ## What it reads
 
@@ -185,6 +201,8 @@ Everything it has counted is in one folder, `~/.local/share/agent-usage`.
 
 **A bar has no number.** That tool hasn't said what's left yet. Use it once and give it a few minutes.
 
+**A bar looks old.** Point at it. If the number is older than ten minutes, it says when the tool last gave one. Claude Code only says it while you use it.
+
 **The first week looks small.** The first time, it reads the last 30 days, as far as your tools still have the logs. From then on it remembers.
 
 **I can't find the icon.** If your menu bar is full, macOS hides what doesn't fit. Control Option T still opens it.
@@ -193,31 +211,15 @@ Everything it has counted is in one folder, `~/.local/share/agent-usage`.
 
 **It's something else.** Open an [issue](https://github.com/aaron-sulbaran/bar-tab/issues). Please look over your screenshot for project names first.
 
-## How it's made
+## Help build it
+
+Bar Tab knows the tools I use. If yours is missing, [adding it takes one file](CONTRIBUTING.md#add-a-tool), and the panel shows it by itself. If a number is wrong, [tell me](https://github.com/aaron-sulbaran/bar-tab/issues/new?template=wrong-number.yml). And if you know a better way to read what's left of a plan, I'd like to see it.
 
 The panel is one web page inside a small Mac app written in Swift, and a Python script counts the tokens. Apart from Apple's command line tools it needs nothing else. The two typefaces were drawn for it, dot by dot, by a script.
 
-<details>
-<summary>Working on it</summary>
-
-- `app/src/` is the panel. `python3 app/build.py` joins it into `app/widget.html`, which you can also open in a browser to try it with made-up accounts.
-- `mac/` is the app around it. `mac/build.sh` builds it.
-- `collector.py` finds the accounts and counts. `python3 collector.py show` prints a table.
-- `media/scenes.mjs` is what's filmed for this page, `media/film.mjs` films it, and `media/readme.py` writes it.
-
-```
-python3 tests/test_collector.py
-python3 tests/test_running.py
-python3 tests/test_agy_limits.py
-node tests/widget.test.mjs
-mac/tests/run.sh
-```
-
-</details>
-
 ## Credits
 
-Made by [Aaron Sulbaran](https://github.com/aaron-sulbaran) with Claude and Muse Code. How the logs are read follows [T3 Code](https://github.com/pingdotgg/t3code) and [CodexBar](https://github.com/steipete/CodexBar). CodexBar knows many more tools than this one, so look there if yours is missing here. If you'd like your receipts on real paper, [claude-receipts](https://github.com/chrishutchinson/claude-receipts) prints them on a receipt printer.
+Made by [Aaron Sulbaran](https://github.com/aaron-sulbaran) with Claude and Muse Code, and Codex wrote the second counter. How the logs are read follows [T3 Code](https://github.com/pingdotgg/t3code) and [CodexBar](https://github.com/steipete/CodexBar). CodexBar knows many more tools than this one, so look there if yours is missing here. If you'd like your receipts on real paper, [claude-receipts](https://github.com/chrishutchinson/claude-receipts) prints them on a receipt printer.
 
 It's under the [MIT license](LICENSE). This is an unofficial project, and the companies behind these agents didn't make it and don't endorse it. All accounts and numbers in the pictures are made up.
 

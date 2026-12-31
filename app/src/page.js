@@ -86,7 +86,7 @@ function punch(well, lying, k) {
 
 let builtFor = "";
 function buildBars() {
-  const lying = lyingNow(), count = tabs.length, key = JSON.stringify([lying, prefs.show, tabs.map(a => [a.id, a.name, a.week, a.five, a.weekReset, a.fiveReset, a.busy, a.stale])]);
+  const lying = lyingNow(), count = tabs.length, key = JSON.stringify([lying, prefs.show, tabs.map(a => [a.id, a.name, a.week, a.five, a.weekReset, a.fiveReset, a.busy, a.stale, !!a.read])]);
   if (key === builtFor) return;
   builtFor = key;
   const box = $("bars");
@@ -108,12 +108,11 @@ function buildBars() {
     if (prefs.show.five) put(words, "5h", { right: 0, y: 1 }, "small");
   }
   tabs.forEach((a, i) => {
-    const at = place(lying, i, count), hit = add(box, "button", "account"), group = add(words, "div", (a.busy ? "busy" : "") + (a.stale ? " account stale" : ""));
-    if (a.stale) group.style.cssText = "position:static";
+    const at = place(lying, i, count), hit = add(box, "button", "account"), group = add(words, "div", (a.busy ? "busy" : "") + (a.stale ? " stale" : ""));
     Object.assign(hit.style, { left: at.hit.x + "px", top: at.hit.y + "px", width: at.hit.w + "px", height: at.hit.h + "px", background: "none" });
     const fits = Math.max(12, Math.min(at.name.size, (at.name.w - 5) / (a.name.length * .528)));
     const name = put(group, a.name, { ...at.name, size: fits, y: at.name.y + (at.name.size - fits) / 2 }, "name");
-    if (a.busy) name.style[lying ? "width" : "width"] = at.name.w + "px";
+    if (a.busy) name.style.width = at.name.w + "px";
     const level = a.week ?? a.five;
     if (level === null) { if (at.reset) put(group, "No", { ...at.reset, x: at.week.x, y: at.week.y }, "small"); put(group, at.reset ? "reading" : "?", { x: at.week.x + (lying ? 20 : 0), y: at.week.y + (lying ? 0 : at.reset ? 16 : 0) }, "small"); }
     else {
@@ -134,7 +133,7 @@ function buildBars() {
     if (a.week !== null) say.push(a.week + " percent left this week", a.weekReset && "resets " + a.weekReset);
     if (a.five !== null) say.push(a.five + " percent of 5 hours left", a.fiveReset && "resets " + a.fiveReset);
     if (a.busy) say.push("working");
-    if (a.stale) say.push("last reading is old");
+    if (a.read) say.push("an old reading");
     hit.setAttribute("aria-label", say.filter(Boolean).join(", "));
     hit.onpointermove = () => setAccount(i);
     hit.onpointerleave = () => setAccount(-1);
@@ -259,6 +258,7 @@ function setAbout() {
   if (box.hidden) return;
   box.replaceChildren();
   const line = (name, value) => { const row = add(box, "div"); add(row, "span", "", name); add(row, "span", "", value); };
+  if (a.read) line("Read", a.read + " ago");
   if (a.weekLeft) line("Resets in", a.weekLeft);
   if (a.week !== null && a.five !== null) line("5 hours", a.five + "%" + (a.fiveReset ? " until " + a.fiveReset : ""));
   if (a.pace) { line("Even pace", paceWords(a.pace)); line("Lasts until", a.pace.out ? dayTime(a.pace.out, seconds()) : "the reset"); }
@@ -471,10 +471,10 @@ function setDigits(value) {
 }
 function setTotal() {
   if (!data) return;
-  const who = whose(), { written, cost } = total(data, RANGES[range][0], who), name = who && tabs.find(a => a.id === who)?.name;
+  const who = whose(), { written, cost, more } = total(data, RANGES[range][0], who), name = who && tabs.find(a => a.id === who)?.name;
   setDigits(written);
   $("range").textContent = (name || "Written") + " in " + RANGES[range][1];
-  $("cost").textContent = prefs.show.cost ? money(cost) + " at API prices" : "";
+  $("cost").textContent = prefs.show.cost ? money(cost) + (more ? "+" : "") + " at API prices" : "";
   $("sum").setAttribute("aria-label", `${name || "Total"}, ${number(written)} tokens written in ${RANGES[range][1]}, change the range`);
 }
 
@@ -517,7 +517,7 @@ function sessionLine(box, row, busy) {
 function setSessions(shown) {
   const mine = row => !picked || row.of === picked, rows = shown.rows.filter(mine), resting = shown.resting.filter(mine), most = everyRow ? 99 : prefs.show.detail ? 6 : 3;
   $("sessions").hidden = !prefs.show.sessions;
-  const key = JSON.stringify([rows, resting, most, idleOpen, shown.late, !!data, failed, prefs.ink]);
+  const key = JSON.stringify([rows, resting, most, idleOpen, !!data, failed, prefs.ink]);
   if (key === rowsFor) return;
   rowsFor = key; rowAccount = null;
   $("rows").replaceChildren(); $("resting").replaceChildren();
@@ -527,7 +527,7 @@ function setSessions(shown) {
   }
   shown.rows.forEach(row => known.add(row.id));
   if (!rows.length) add($("rows"), "div", "quiet", data ? picked ? "Not working now" : "Nobody is working" : failed ? "Cannot read usage.json" : "");
-  $("more").textContent = rows.length > 3 && rows.length !== Math.min(most, rows.length) ? rows.length - most + " more" : everyRow && rows.length > 3 ? "Fewer" : shown.late;
+  $("more").textContent = rows.length > 3 && rows.length !== Math.min(most, rows.length) ? rows.length - most + " more" : everyRow && rows.length > 3 ? "Fewer" : "";
   $("idle").firstChild.textContent = resting.length + " idle";
   $("idle").disabled = !resting.length; $("idle").lastChild.hidden = !resting.length;
   $("idle").setAttribute("aria-expanded", String(idleOpen && !!resting.length));
@@ -557,7 +557,7 @@ function refresh() {
   tabs = shown.accounts;
   setSpots();
   if (screen === "home") {
-    $("when").textContent = clock(now);
+    $("when").textContent = shown.late || clock(now);  // an old number must not stand under a new time
     $("working").textContent = shown.working + " working";
     const lying = lyingNow();
     for (const button of $("way").children) button.setAttribute("aria-pressed", String((button.dataset.way === "lying") === lying));
@@ -582,7 +582,7 @@ function go(name) {
   if (document.activeElement) document.activeElement.blur();
   for (const id of ["home", "receipts", "settings", "setup"]) $(id).hidden = id !== name;
   builtFor = "";
-  if (name === "settings") buildSettings();
+  if (name === "settings") buildSettings(); else if (mini) { mini = null; $("settings").replaceChildren(); }
   if (name === "setup" && setup.stage !== "read") findAgents();
   refresh();
   if (name === "receipts") printSlip();
@@ -682,7 +682,7 @@ function drawSlip(x, r, measure) {
   if (look.facts || look.models) { y -= 12; rule(); }
   const digits = look.numbers === "short" ? short(r.written, true).toUpperCase() : number(r.written), size = Math.min(40, wide / ((6.9 + digits.length) * .528)), from = y - 12;
   y += size * .7 - 10; write("TOTAL", left, size); write(digits, right, size, "right");
-  y += 22; write(r.all ? look.cost ? "Read and written" : "Tokens read and written" : look.cost ? "Tokens" : "Tokens written", left, 14, "left", soft); if (look.cost) write(money(r.cost) + " at API prices", right, 14, "right", soft);
+  y += 22; write(r.all ? look.cost ? "Read and written" : "Tokens read and written" : look.cost ? "Tokens" : "Tokens written", left, 14, "left", soft); if (look.cost) write(money(r.cost) + (r.more ? "+" : "") + " at API prices", right, 14, "right", soft);
   parts.push({ what: "total", from, to: y + 6 });
   if (prefs.signoff || look.code) { y -= 2; rule(); }
   if (prefs.signoff) { write(prefs.signoff, W / 2, 16, "center"); y += 14; }
@@ -799,6 +799,7 @@ function change(next) {
   raw = { ...raw, ...next };
   setPrefs(JSON.stringify(raw));
   const text = JSON.stringify(raw);
+  if (trying) return refresh();
   if (desktop?.prefs) attempt(() => desktop.prefs.set(text)); else if (!granted) attempt(() => localStorage.setItem("prefs", text));
   builtFor = "";
   refresh();
@@ -807,26 +808,31 @@ const changeIn = (key, id, next) => change({ [key]: { ...raw[key], [id]: typeof 
 const LABELS = { resets: "Reset times", five: "5 hours", sessions: "Sessions", total: "Total", cost: "Cost", hours: "Hours", detail: "Models", pace: "Even pace" };
 const EVENTS = { low: "Running low", back: "Refilled", turn: "Your turn", done: "Finished" };
 let page = "look";
+const REAL = "button:not(.mini *), input";  // not the ones in the small picture of the tab
 // The few controls every screen shares. `again` builds the screen anew after a choice; what had the keyboard keeps it.
 function controls(box, again) {
-  const renew = () => { const at = [...box.querySelectorAll("button, input")].indexOf(document.activeElement); again(); fit(); box.querySelectorAll("button, input")[at]?.focus({ preventScroll: true }); };
+  const renew = () => { const at = [...box.querySelectorAll(REAL)].indexOf(document.activeElement); again(); fit(); settled = clicked; box.querySelectorAll(REAL)[at]?.focus({ preventScroll: true }); };
   const kit = {
     rule(text) { const line = add(box, "div", "fh"); add(line, "span", "", text); add(line, "i"); },
-    pick(parent, options, now, choose, className = "") {
+    pick(parent, options, now, choose, className = "", spoken = "") {
       const row = add(parent, "div", "pick " + className);
+      if (spoken) { row.setAttribute("role", "group"); row.setAttribute("aria-label", spoken); }
       for (const [value, label] of options) {
         const button = add(row, "button", "", label);
         button.setAttribute("aria-pressed", String(value === now));
         button.onclick = () => { choose(value); renew(); };
+        if (className !== "pages") tryOut(button, () => choose(value));
       }
       return row;
     },
-    check(parent, label, on, choose, spoken) {
+    check(parent, label, on, choose, spoken, idle) {
       const button = add(parent, "button", "check");
+      button.disabled = !!idle;
       add(button, "i"); if (label) add(button, "span", "", label);
       button.setAttribute("role", "checkbox"); button.setAttribute("aria-checked", String(on));
       if (spoken) button.setAttribute("aria-label", spoken);
       button.onclick = () => { choose(!on); renew(); };
+      tryOut(button, () => choose(!on));
     },
     field(parent, value, most, label, choose, plain) {
       const input = add(parent, "input", plain ? "plain" : "");
@@ -845,6 +851,38 @@ function controls(box, again) {
   };
   return kit;
 }
+// The home screen as a small picture: the real one, drawn unseen with other choices and copied. Nothing in it moves.
+let trying = false, mini = null;
+function drawMini(choose) {
+  if (!mini?.isConnected) return;
+  const before = { raw, picked, idleOpen, everyRow, hoverAccount, folding, screen }, home = $("home"), shut = $("detail").hidden, now = performance.now();
+  trying = true; folding = 1; picked = null; idleOpen = everyRow = false; hoverAccount = -1; screen = "home"; builtFor = rowsFor = "";
+  $("detail").hidden = true; home.hidden = false; home.classList.add("unseen");
+  if (choose) choose(); else refresh();
+  for (const s of spots) s.shown = s.target;
+  heights = bars(displayHours()); fillAt = -1e9; flip = null; chads = []; current = null; ripples = [];
+  drawPunches(now); drawStrip(now); drawMarks(0);
+  const tall = home.offsetHeight, scale = Math.min(168 / 420, 332 / tall), copy = home.cloneNode(true), from = home.querySelectorAll("canvas");
+  copy.classList.remove("unseen");
+  copy.querySelectorAll("canvas").forEach((canvas, i) => { if (from[i].width && from[i].height) canvas.getContext("2d").drawImage(from[i], 0, 0); });
+  const root = document.createElement("div"), card = add(root, "div", "card");
+  root.inert = true; root.className = $("root").className; root.style.cssText = `transform:scale(${scale});left:${(188 - 420 * scale) / 2}px`;
+  add(card, "div", "sheet"); card.append(copy);
+  mini.replaceChildren(root);
+  home.hidden = true; home.classList.remove("unseen"); $("detail").hidden = shut;
+  ({ raw, picked, idleOpen, everyRow, hoverAccount, folding, screen } = before);
+  setPrefs(JSON.stringify(raw)); builtFor = rowsFor = "";
+  readColors(); tabs = view(data || { running: [], accounts: {}, generated_at: seconds() }, seconds()).accounts; setSpots();
+  trying = false;
+}
+// Pointing at a choice shows it on the small tab, and leaving takes it back. After a click it shows what is, until the next one.
+let settled = "", clicked = "";
+function tryOut(button, choose) {
+  const name = () => [...$("settings").querySelectorAll(REAL)].indexOf(button);
+  button.onpointerenter = button.onfocus = () => { if (mini?.isConnected && settled !== name()) { settled = ""; drawMini(choose); } };
+  button.onpointerleave = button.onblur = () => { if (!mini?.isConnected || !button.isConnected) return; settled = ""; drawMini(); };
+  button.addEventListener("click", () => { clicked = name(); }, true);
+}
 const showAmount = value => change({ show: Object.fromEntries(PARTS.map(part => [part, AMOUNTS[value].includes(part)])) });
 function buildSettings() {
   const box = $("settings");
@@ -852,20 +890,23 @@ function buildSettings() {
   const top = add(box, "div", "top"), back = add(top, "button", "back", "Back");
   back.style.marginLeft = "-8px"; back.onclick = () => go("home");
   add(top, "h2", "", "Settings");
-  const { rule, pick, check, field } = controls(box, buildSettings);
-  pick(box, [["look", "Look"], ["accounts", "Accounts"], ["words", "Words"]], page, value => { page = value; });
+  const { rule, pick, check, field, rolls } = controls(box, buildSettings);
+  pick(box, [["look", "Look"], ["accounts", "Accounts"], ["words", "Words"]], page, value => { page = value; }, "pages");
   if (page === "look") {
-    rule("How much");
-    pick(box, [["glance", "Glance"], ["regular", "Regular"], ["full", "Full"]], amount(prefs.show), showAmount);
-    const parts = add(box, "div", "two"); parts.style.marginTop = "8px";
-    for (const part of PARTS) check(parts, LABELS[part], prefs.show[part], on => change({ show: { ...prefs.show, [part]: on } }));
-    rule("Paper and ink");
-    controls(box, buildSettings).rolls(box, prefs.paper, value => change({ paper: value }));
-    const set = add(box, "div", "set"); set.style.marginTop = "8px";
+    const look = add(box, "div", "look"), small = add(look, "button", "mini"), side = add(look, "div", "side");
+    small.setAttribute("aria-label", "How it looks, back to the tab"); small.onclick = () => go("home");
+    add(side, "h3", "", "How much");
+    pick(side, [["glance", "Glance"], ["regular", "Regular"], ["full", "Full"]], amount(prefs.show), showAmount, "", "How much");
+    add(side, "h3", "", "Paper");
+    rolls(side, prefs.paper, value => change({ paper: value }));
     for (const [key, label, options] of [["ink", "Ink", [["black", "Black"], ["account", "By account"]]], ["bars", "Bars", [["auto", "Auto"], ["upright", "Upright"], ["lying", "Lying"]]],
                                          ["edge", "Edge", [["round", "Round"], ["torn", "Torn"]]], ["light", "Light", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]]]]) {
-      add(set, "span", "", label); pick(set, options, prefs[key], value => change({ [key]: value }));
+      add(side, "h3", "", label); pick(side, options, prefs[key], value => change({ [key]: value }), "", label);
     }
+    rule("On the tab");
+    const parts = add(box, "div", "two"), needs = { cost: "total", detail: "sessions" };
+    for (const part of PARTS) check(parts, LABELS[part], prefs.show[part], on => change({ show: { ...prefs.show, [part]: on } }), "", !prefs.show[needs[part] || part] && needs[part]);
+    mini = small; drawMini();
   } else if (page === "accounts") {
     rule("Shown, and on receipts");
     for (const [id, name] of ACCOUNTS) {

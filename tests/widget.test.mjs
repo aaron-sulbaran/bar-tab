@@ -67,11 +67,15 @@ const tests = {
     assert.deepEqual(shown.accounts.map(a => [a.name, a.week, a.busy]),
                      [["Ultra", 9, true], ["Pro", 52, false], ["Work", null, false], ["Codex", 85, false], ["Muse", null, false], ["Gemini", null, false]]);
     assert.deepEqual([shown.idle, shown.late], [1, ""]);
-    assert.equal(view(data, data.generated_at + 720).late, "updated 12m ago");
+    assert.equal(view(data, data.generated_at + 720).late, "Read 12m ago");
+    assert.equal(view(data, data.generated_at + 4 * 3600 + 60 * 5).late, "Read 4h 5m ago");
   },
   "stale is passed on, and a wrong shape throws"() {
     const data = { generated_at: NOW, running: [], accounts: { codex: { limits: { status: "stale", ...limits([15, TUESDAY]) } } } };
     assert.deepEqual(view(data, NOW).accounts.map(a => a.stale), [false, false, false, true, false, false]);
+    // Some tools say what is left only while they are used, so every number older than ten minutes says how old it is.
+    const read = ago => { data.accounts.codex.limits.windows[0].read_at = NOW - ago; return view(data, NOW).accounts[3].read; };
+    assert.deepEqual([read(0), read(500), read(720), read(4 * 3600 + 60), read(3 * 86400), view({ ...data, accounts: {} }, NOW).accounts[3].read], ["", "", "12m", "4h 1m", "3d", ""]);
     for (const bad of [null, {}, { running: [] }, { accounts: {} }]) assert.throws(() => view(bad, NOW));
   },
   "news: a refill, a low tank, and a session that stopped"() {
@@ -147,11 +151,11 @@ const tests = {
   "a hidden account leaves the bars, the list, the total and the messages"() {
     const file = (used, state) => ({ generated_at: NOW, running: [{ id: "a", account: "codex", name: "Second look", state, since: NOW - 900 }],
       accounts: { codex: { hours: [5], limits: limits() , usage: { "7d": { output: 10, api_cost_usd: 2 } } }, muse: { hours: [7], usage: { "7d": { output: 1, api_cost_usd: 1 } } } } });
-    assert.deepEqual([view(file(0, "working"), NOW).working, total(file(0), "7d"), together(file(0))], [1, { written: 11, cost: 3 }, [12]]);
+    assert.deepEqual([view(file(0, "working"), NOW).working, total(file(0), "7d"), together(file(0))], [1, { written: 11, cost: 3, more: false }, [12]]);
     setPrefs('{"accounts":{"codex":{"show":false},"muse":{"name":"Blue"}}}');
     const shown = view(file(0, "working"), NOW);
     assert.deepEqual(shown.accounts.map(a => a.name), ["Ultra", "Pro", "Work", "Blue", "Gemini"]);
-    assert.deepEqual([shown.working, shown.rows, total(file(0), "7d"), total(file(0), "24h").written, together(file(0))], [0, [], { written: 1, cost: 1 }, 7, [7]]);
+    assert.deepEqual([shown.working, shown.rows, total(file(0), "7d"), total(file(0), "24h").written, together(file(0))], [0, [], { written: 1, cost: 1, more: false }, 7, [7]]);
     assert.deepEqual([news(file(0, "working"), file(0, "waiting"), NOW), notes(file(0, "working"), file(0, "waiting"), NOW)], [[], []]);
     setPrefs(null);
   },
@@ -229,7 +233,8 @@ const tests = {
     const data = { accounts: { codex: { usage: { "7d": use } } } };
     assert.deepEqual(detail(data, "codex", "7d", 2), { projects: [{ name: "b", share: 60, written: 60 }, { name: "d", share: 30, written: 30 }], models: [{ name: "Opus 5.6", share: 100, written: 100 }], all: 5000 });
     assert.deepEqual([detail(data, "codex", "24h", 2), detail(null, "muse", "24h", 2)], [{ projects: [], models: [], all: 0 }, { projects: [], models: [], all: 0 }]);
-    assert.deepEqual([total(data, "7d", "codex"), total(data, "7d", "muse")], [{ written: 100, cost: 2 }, { written: 0, cost: 0 }]);
+    use.unpriced_tokens = 1; assert.equal(total(data, "7d", "codex").more, true); use.unpriced_tokens = 0;  // a dollar sum that leaves something out says so
+    assert.deepEqual([total(data, "7d", "codex"), total(data, "7d", "muse")], [{ written: 100, cost: 2, more: false }, { written: 0, cost: 0, more: false }]);
   },
   "accounts are whatever the file names, and preferences follow them"() {
     setPrefs('{"accounts":{"side":{"name":"Mine"},"office":{"show":true}}}');

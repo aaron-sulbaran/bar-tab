@@ -2,7 +2,7 @@
 import json, os, stat, sys, tempfile, unittest
 from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import agy_limits as a
+from agents import gemini as a
 
 WEEK, FIVE = 1799031924, 1798445124  # 2027-01-04T03:05:24Z and 2026-12-28T08:05:24Z
 NOW = 1798400000
@@ -58,17 +58,17 @@ class Asking(unittest.TestCase):
             return [json.loads(line) for line in log]
 
     def test_not_installed(self):
-        got = a.limits(os.path.join(tempfile.mkdtemp(), "agy"), NOW)
+        got = a.quota(os.path.join(tempfile.mkdtemp(), "agy"), NOW)
         self.assertEqual((got["status"], got["note"]), ("unknown", "not set up yet"))
 
     def test_signed_out_is_never_asked_for_usage(self):
-        got = a.limits(self.fake(signed_in=False), NOW)
+        got = a.quota(self.fake(signed_in=False), NOW)
         self.assertEqual((got["status"], got["note"]), ("unknown", "signed out of Antigravity"))
         self.assertEqual([c["args"] for c in self.calls()], [["login", "--status"]])
 
     def test_signed_in_reads_the_windows_and_cannot_be_billed_or_see_files(self):
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x", "GOOGLE_API_KEY": "x", "AGY_ADC_AUTH": "1"}):
-            got = a.limits(self.fake(), NOW)
+            got = a.quota(self.fake(), NOW)
         self.assertEqual([w["used_pct"] for w in got["windows"]], [0, 25])
         calls = self.calls()
         self.assertEqual([c["args"] for c in calls], [["login", "--status"], ["usage", "--json"]])

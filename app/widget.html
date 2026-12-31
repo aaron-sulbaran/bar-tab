@@ -14,6 +14,7 @@ body{font:16px/20px "BarTab Narrow",ui-monospace,monospace;-webkit-font-smoothin
 body.page{background:#97a3b3;min-height:100vh;overflow:auto}body.page .root{margin:0 auto}body.page.dark{background:#454f5c}
 .root{width:460px;position:relative;overflow:hidden;padding:0 20px 34px;--ink:#17191d;--sub:#17191dc4;--pale:#17191d1f;--hov:#17191d14;--red:#b3141f;--paper:#eff1f4;--c0:#5b2bb5;--c1:#9c1f70;--c2:#0a5f5a;--c3:#3f4a59;--c4:#174fb3;--c5:#1f6426}
 .root.dark{--ink:#eceef1;--sub:#eceef1bd;--pale:#eceef124;--hov:#eceef11a;--red:#ff8e86;--c0:#c3abff;--c1:#ffa3da;--c2:#76dbd2;--c3:#bac5d4;--c4:#9cc2ff;--c5:#98dd9a}
+.pink,.blue{--red:#a5111b}
 .canary{--paper:#f7dc62}.pink{--paper:#f5b8c8}.blue{--paper:#b3d3f2}.green{--paper:#b9dfb4}
 .dark.white{--paper:#1b1e23}.dark.canary{--paper:#33290a}.dark.pink{--paper:#3b1626}.dark.blue{--paper:#12284a}.dark.green{--paper:#12321f}
 .card{position:relative;width:420px;color:var(--ink);will-change:transform}
@@ -35,14 +36,14 @@ hr{border:0;height:2px;margin:9px 0;background:repeating-linear-gradient(90deg,v
 .up{grid-auto-flow:column;align-items:end}.up b{width:3px;height:14px}.up b:nth-child(2){height:8px}.up b:nth-child(3){height:11px}
 .flat b{height:3px;width:14px}.flat b:nth-child(2){width:8px}.flat b:nth-child(3){width:11px}
 .bars{position:relative}.bars canvas{position:absolute;left:0;top:0;pointer-events:none;z-index:2}
-.account{position:absolute;cursor:pointer;border-radius:4px}.account.stale{opacity:.62}
+.account{position:absolute;cursor:pointer;border-radius:4px}.stale span:not(.name){color:var(--sub)}
 .words{transition:opacity .14s}.words.away{opacity:0}
 .words span{position:absolute;white-space:nowrap;line-height:1;pointer-events:none}
 .name{padding:3px 4px 2px;margin-left:-4px;overflow:hidden;text-overflow:ellipsis}.busy .name{background:var(--ink);color:var(--paper);margin-left:0;padding-right:0;text-overflow:clip}
 .small{font-size:14px;color:var(--sub)}.low{color:var(--red)!important}
 .session{display:grid;grid-template-columns:11px 54px minmax(0,1fr) auto auto;column-gap:9px;align-items:center;height:26px;width:calc(100% + 16px);margin:0 -8px;padding:0 8px;border-radius:7px;cursor:default}
 .session.link{cursor:pointer}.session b,.session span{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.session small{font-size:14px;color:var(--sub);display:none;white-space:nowrap}.session:hover small,.session.pointed small,.full .session small{display:block}.session:not(.link):hover{background:var(--hov)}
+.session small{font-size:14px;color:var(--sub);display:none;white-space:nowrap}.session:hover small,.session.pointed small,.full .session small{display:block}
 .session>:last-child{grid-column:5}.session small{grid-column:4}
 .mark{width:11px;height:11px;display:block;margin-top:-2px}
 .rest{margin:0 -8px}.rest button{height:26px;padding:0 8px;border-radius:7px}.rest button:empty{visibility:hidden}
@@ -91,6 +92,13 @@ input.plain{font:15px/20px -apple-system,sans-serif;padding-top:0}
 .who{display:grid;grid-template-columns:auto 1fr auto;column-gap:14px;align-items:center;margin-bottom:8px}.who .check{margin:0;padding:0}
 .said{display:grid;grid-template-columns:auto 1fr;column-gap:14px;align-items:center;margin-bottom:8px}
 label.line{display:grid;grid-template-columns:92px 1fr;align-items:center;margin-bottom:8px}
+.look{display:grid;grid-template-columns:188px minmax(0,1fr);column-gap:14px;font-size:14px;margin:12px 0 14px}
+.mini{position:relative;height:348px;border-radius:7px;overflow:hidden;background:#97a3b3}.dark .mini{background:#454f5c}.mini:hover{background:#97a3b3}.dark .mini:hover{background:#454f5c}
+.mini .root{position:absolute;top:0;padding:0;overflow:visible;transform-origin:0 0;font-size:16px;pointer-events:none;color:var(--ink)}.mini .sheet{border-radius:0 0 20px 20px}
+.unseen{position:absolute;width:420px;visibility:hidden}
+.side h3{font:inherit;color:var(--sub);line-height:16px;margin:10px 0 3px}.side h3:first-child{margin-top:0}
+.side .pick{gap:5px}.side .pick button{height:30px;flex:1 1 auto;border-radius:6px}.side .rolls button{flex:1 1 0;padding:0}
+#settings .two .check{height:28px}.check:disabled{opacity:.42;cursor:default;background:none}
 /* setup */
 #settings h2,#setup h2{white-space:nowrap}
 #setup p{line-height:21px;margin-bottom:12px}#setup .who{column-gap:12px;grid-template-columns:auto 1fr 142px}#setup .who .small{white-space:nowrap;text-align:right}
@@ -115,7 +123,7 @@ label.line{display:grid;grid-template-columns:92px 1fr;align-items:center;margin
       <button class="sum" id="sum"><span class="t">Total</span><span class="n" id="digits"></span></button>
       <div class="r" style="margin-top:7px"><span id="range"></span><span id="cost"></span></div>
     </div>
-    <div class="strip" id="strip" tabindex="0"><canvas id="lights" width="752" height="100" style="width:376px;height:50px" role="img"></canvas><div class="tip" id="tip" hidden></div></div>
+    <div class="strip" id="strip" tabindex="0"><canvas id="lights" width="752" height="100" style="width:376px;height:50px" role="img"></canvas><div class="tip" id="tip" aria-live="polite" hidden></div></div>
     <hr>
     <div class="foot"><button id="to-receipts">Receipts</button><button id="to-settings">Settings</button></div>
   </div>
@@ -260,6 +268,12 @@ function pace(limits, now) {
   return { ahead: Math.round(left - even), out: out < week.resets_at ? out : null };
 }
 
+// How long ago the tool last said what is left, once that is more than ten minutes. Some only say it when they are used.
+function age(limits, now) {
+  const at = Math.min(...(limits?.windows || []).map(w => w.read_at || now));
+  return now - at > 600 && at < Infinity ? until(now, at) : "";
+}
+
 const shownAccounts = () => ACCOUNTS.filter(([id]) => prefs.accounts[id].show);
 
 // Everything the panel shows. Throws on data of the wrong shape, which is how a bad file is noticed.
@@ -273,12 +287,12 @@ function view(data, now) {
     accounts: shownAccounts().map(([id]) => {
       const limits = data.accounts[id]?.limits;
       return { id, name: prefs.accounts[id].name, ...tanks(limits, now), even: evenly(limits, now), pace: pace(limits, now),
-               weekLeft: until((limits?.windows || []).find(w => w.window === "week")?.resets_at, now), stale: limits?.status === "stale",
+               weekLeft: until((limits?.windows || []).find(w => w.window === "week")?.resets_at, now), stale: limits?.status === "stale", read: age(limits, now),
                busy: working.some(s => s.account === id), hours: data.accounts[id]?.hours || [] };
     }),
     working: working.length,
     idle: waiting.length,
-    late: now - data.generated_at > 300 ? "updated " + duration(data.generated_at, now) + " ago" : "",
+    late: now - data.generated_at > 300 ? "Read " + until(now, data.generated_at) + " ago" : "",
     rows: working.map(row),
     resting: waiting.map(row),
   };
@@ -286,14 +300,15 @@ function view(data, now) {
 
 // Tokens written and their price at public API rates, over the accounts that are shown, or of one.
 function total(data, range, only = null) {
-  let written = 0, cost = 0;
+  let written = 0, cost = 0, more = false;  // more: some of it has no public price
   for (const [id] of shownAccounts()) {
     if (only && only !== id) continue;
     const account = data.accounts[id], use = account?.usage?.[range];
     written += use ? use.output : range === "24h" ? (account?.hours || []).slice(-24).reduce((a, b) => a + b, 0) : 0;
     cost += use?.api_cost_usd || 0;
+    more ||= use?.unpriced_tokens > 0;
   }
-  return { written, cost };
+  return { written, cost, more };
 }
 
 // What an account worked on. `all` counts everything it read and wrote.
@@ -364,14 +379,14 @@ function receipt(data, period, only = null) {
   const recap = data?.recaps?.[period];
   if (!recap) return null;
   const lines = [], models = {}, whole = [], all = prefs.slip.count === "all";
-  let sessions = 0, written = 0, cost = 0;
+  let sessions = 0, written = 0, cost = 0, more = false;
   for (const [id] of ACCOUNTS) {
     const own = recap.accounts[id];
     const amount = own && (all ? own.tokens : own.written);
     if (!amount || !prefs.accounts[id].receipt || (only ? only !== id : !prefs.accounts[id].show)) continue;
     const named = prefs.accounts[id].name;
     lines.push({ id, count: own.sessions, name: named === ACCOUNTS.find(a => a[0] === id)[1] ? longName(id) : named, written: amount });
-    sessions += own.sessions; written += amount; cost += own.api_cost_usd;
+    sessions += own.sessions; written += amount; cost += own.api_cost_usd; more ||= own.unpriced_tokens > 0;
     for (const [model, value] of Object.entries(all && own.models_all || own.models)) models[modelName(model)] = (models[modelName(model)] || 0) + value;
     (all && own.bars_all || own.bars).forEach((value, i) => { whole[i] = (whole[i] || 0) + value; });
   }
@@ -380,7 +395,7 @@ function receipt(data, period, only = null) {
   const top = whole.indexOf(Math.max(...whole, 0)), first = new Date(recap.from * 1000);
   return {
     title: PERIODS.find(([id]) => id === period)[1], dates: day ? DAYS[first.getDay()] + " " + from : from === last ? from : from + " to " + last,
-    lines, sessions, written, cost, all, bars: whole, day, off: !!only && !prefs.accounts[only].receipt,
+    lines, sessions, written, cost, more, all, bars: whole, day, off: !!only && !prefs.accounts[only].receipt,
     models: Object.entries(models).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, value]) => ({ name, share: Math.round(value / Object.values(models).reduce((a, b) => a + b) * 100) })).filter(m => m.share > 0),
     busiest: !written ? "" : day ? oclock(top) : period === "month" ? numeric(recap.from + top * 86400 + 43200).slice(0, 5) : DAYS[(top + 1) % 7],
     active: whole.filter(Boolean).length,
@@ -568,7 +583,7 @@ function punch(well, lying, k) {
 
 let builtFor = "";
 function buildBars() {
-  const lying = lyingNow(), count = tabs.length, key = JSON.stringify([lying, prefs.show, tabs.map(a => [a.id, a.name, a.week, a.five, a.weekReset, a.fiveReset, a.busy, a.stale])]);
+  const lying = lyingNow(), count = tabs.length, key = JSON.stringify([lying, prefs.show, tabs.map(a => [a.id, a.name, a.week, a.five, a.weekReset, a.fiveReset, a.busy, a.stale, !!a.read])]);
   if (key === builtFor) return;
   builtFor = key;
   const box = $("bars");
@@ -590,12 +605,11 @@ function buildBars() {
     if (prefs.show.five) put(words, "5h", { right: 0, y: 1 }, "small");
   }
   tabs.forEach((a, i) => {
-    const at = place(lying, i, count), hit = add(box, "button", "account"), group = add(words, "div", (a.busy ? "busy" : "") + (a.stale ? " account stale" : ""));
-    if (a.stale) group.style.cssText = "position:static";
+    const at = place(lying, i, count), hit = add(box, "button", "account"), group = add(words, "div", (a.busy ? "busy" : "") + (a.stale ? " stale" : ""));
     Object.assign(hit.style, { left: at.hit.x + "px", top: at.hit.y + "px", width: at.hit.w + "px", height: at.hit.h + "px", background: "none" });
     const fits = Math.max(12, Math.min(at.name.size, (at.name.w - 5) / (a.name.length * .528)));
     const name = put(group, a.name, { ...at.name, size: fits, y: at.name.y + (at.name.size - fits) / 2 }, "name");
-    if (a.busy) name.style[lying ? "width" : "width"] = at.name.w + "px";
+    if (a.busy) name.style.width = at.name.w + "px";
     const level = a.week ?? a.five;
     if (level === null) { if (at.reset) put(group, "No", { ...at.reset, x: at.week.x, y: at.week.y }, "small"); put(group, at.reset ? "reading" : "?", { x: at.week.x + (lying ? 20 : 0), y: at.week.y + (lying ? 0 : at.reset ? 16 : 0) }, "small"); }
     else {
@@ -616,7 +630,7 @@ function buildBars() {
     if (a.week !== null) say.push(a.week + " percent left this week", a.weekReset && "resets " + a.weekReset);
     if (a.five !== null) say.push(a.five + " percent of 5 hours left", a.fiveReset && "resets " + a.fiveReset);
     if (a.busy) say.push("working");
-    if (a.stale) say.push("last reading is old");
+    if (a.read) say.push("an old reading");
     hit.setAttribute("aria-label", say.filter(Boolean).join(", "));
     hit.onpointermove = () => setAccount(i);
     hit.onpointerleave = () => setAccount(-1);
@@ -741,6 +755,7 @@ function setAbout() {
   if (box.hidden) return;
   box.replaceChildren();
   const line = (name, value) => { const row = add(box, "div"); add(row, "span", "", name); add(row, "span", "", value); };
+  if (a.read) line("Read", a.read + " ago");
   if (a.weekLeft) line("Resets in", a.weekLeft);
   if (a.week !== null && a.five !== null) line("5 hours", a.five + "%" + (a.fiveReset ? " until " + a.fiveReset : ""));
   if (a.pace) { line("Even pace", paceWords(a.pace)); line("Lasts until", a.pace.out ? dayTime(a.pace.out, seconds()) : "the reset"); }
@@ -953,10 +968,10 @@ function setDigits(value) {
 }
 function setTotal() {
   if (!data) return;
-  const who = whose(), { written, cost } = total(data, RANGES[range][0], who), name = who && tabs.find(a => a.id === who)?.name;
+  const who = whose(), { written, cost, more } = total(data, RANGES[range][0], who), name = who && tabs.find(a => a.id === who)?.name;
   setDigits(written);
   $("range").textContent = (name || "Written") + " in " + RANGES[range][1];
-  $("cost").textContent = prefs.show.cost ? money(cost) + " at API prices" : "";
+  $("cost").textContent = prefs.show.cost ? money(cost) + (more ? "+" : "") + " at API prices" : "";
   $("sum").setAttribute("aria-label", `${name || "Total"}, ${number(written)} tokens written in ${RANGES[range][1]}, change the range`);
 }
 
@@ -999,7 +1014,7 @@ function sessionLine(box, row, busy) {
 function setSessions(shown) {
   const mine = row => !picked || row.of === picked, rows = shown.rows.filter(mine), resting = shown.resting.filter(mine), most = everyRow ? 99 : prefs.show.detail ? 6 : 3;
   $("sessions").hidden = !prefs.show.sessions;
-  const key = JSON.stringify([rows, resting, most, idleOpen, shown.late, !!data, failed, prefs.ink]);
+  const key = JSON.stringify([rows, resting, most, idleOpen, !!data, failed, prefs.ink]);
   if (key === rowsFor) return;
   rowsFor = key; rowAccount = null;
   $("rows").replaceChildren(); $("resting").replaceChildren();
@@ -1009,7 +1024,7 @@ function setSessions(shown) {
   }
   shown.rows.forEach(row => known.add(row.id));
   if (!rows.length) add($("rows"), "div", "quiet", data ? picked ? "Not working now" : "Nobody is working" : failed ? "Cannot read usage.json" : "");
-  $("more").textContent = rows.length > 3 && rows.length !== Math.min(most, rows.length) ? rows.length - most + " more" : everyRow && rows.length > 3 ? "Fewer" : shown.late;
+  $("more").textContent = rows.length > 3 && rows.length !== Math.min(most, rows.length) ? rows.length - most + " more" : everyRow && rows.length > 3 ? "Fewer" : "";
   $("idle").firstChild.textContent = resting.length + " idle";
   $("idle").disabled = !resting.length; $("idle").lastChild.hidden = !resting.length;
   $("idle").setAttribute("aria-expanded", String(idleOpen && !!resting.length));
@@ -1039,7 +1054,7 @@ function refresh() {
   tabs = shown.accounts;
   setSpots();
   if (screen === "home") {
-    $("when").textContent = clock(now);
+    $("when").textContent = shown.late || clock(now);  // an old number must not stand under a new time
     $("working").textContent = shown.working + " working";
     const lying = lyingNow();
     for (const button of $("way").children) button.setAttribute("aria-pressed", String((button.dataset.way === "lying") === lying));
@@ -1064,7 +1079,7 @@ function go(name) {
   if (document.activeElement) document.activeElement.blur();
   for (const id of ["home", "receipts", "settings", "setup"]) $(id).hidden = id !== name;
   builtFor = "";
-  if (name === "settings") buildSettings();
+  if (name === "settings") buildSettings(); else if (mini) { mini = null; $("settings").replaceChildren(); }
   if (name === "setup" && setup.stage !== "read") findAgents();
   refresh();
   if (name === "receipts") printSlip();
@@ -1164,7 +1179,7 @@ function drawSlip(x, r, measure) {
   if (look.facts || look.models) { y -= 12; rule(); }
   const digits = look.numbers === "short" ? short(r.written, true).toUpperCase() : number(r.written), size = Math.min(40, wide / ((6.9 + digits.length) * .528)), from = y - 12;
   y += size * .7 - 10; write("TOTAL", left, size); write(digits, right, size, "right");
-  y += 22; write(r.all ? look.cost ? "Read and written" : "Tokens read and written" : look.cost ? "Tokens" : "Tokens written", left, 14, "left", soft); if (look.cost) write(money(r.cost) + " at API prices", right, 14, "right", soft);
+  y += 22; write(r.all ? look.cost ? "Read and written" : "Tokens read and written" : look.cost ? "Tokens" : "Tokens written", left, 14, "left", soft); if (look.cost) write(money(r.cost) + (r.more ? "+" : "") + " at API prices", right, 14, "right", soft);
   parts.push({ what: "total", from, to: y + 6 });
   if (prefs.signoff || look.code) { y -= 2; rule(); }
   if (prefs.signoff) { write(prefs.signoff, W / 2, 16, "center"); y += 14; }
@@ -1281,6 +1296,7 @@ function change(next) {
   raw = { ...raw, ...next };
   setPrefs(JSON.stringify(raw));
   const text = JSON.stringify(raw);
+  if (trying) return refresh();
   if (desktop?.prefs) attempt(() => desktop.prefs.set(text)); else if (!granted) attempt(() => localStorage.setItem("prefs", text));
   builtFor = "";
   refresh();
@@ -1289,26 +1305,31 @@ const changeIn = (key, id, next) => change({ [key]: { ...raw[key], [id]: typeof 
 const LABELS = { resets: "Reset times", five: "5 hours", sessions: "Sessions", total: "Total", cost: "Cost", hours: "Hours", detail: "Models", pace: "Even pace" };
 const EVENTS = { low: "Running low", back: "Refilled", turn: "Your turn", done: "Finished" };
 let page = "look";
+const REAL = "button:not(.mini *), input";  // not the ones in the small picture of the tab
 // The few controls every screen shares. `again` builds the screen anew after a choice; what had the keyboard keeps it.
 function controls(box, again) {
-  const renew = () => { const at = [...box.querySelectorAll("button, input")].indexOf(document.activeElement); again(); fit(); box.querySelectorAll("button, input")[at]?.focus({ preventScroll: true }); };
+  const renew = () => { const at = [...box.querySelectorAll(REAL)].indexOf(document.activeElement); again(); fit(); settled = clicked; box.querySelectorAll(REAL)[at]?.focus({ preventScroll: true }); };
   const kit = {
     rule(text) { const line = add(box, "div", "fh"); add(line, "span", "", text); add(line, "i"); },
-    pick(parent, options, now, choose, className = "") {
+    pick(parent, options, now, choose, className = "", spoken = "") {
       const row = add(parent, "div", "pick " + className);
+      if (spoken) { row.setAttribute("role", "group"); row.setAttribute("aria-label", spoken); }
       for (const [value, label] of options) {
         const button = add(row, "button", "", label);
         button.setAttribute("aria-pressed", String(value === now));
         button.onclick = () => { choose(value); renew(); };
+        if (className !== "pages") tryOut(button, () => choose(value));
       }
       return row;
     },
-    check(parent, label, on, choose, spoken) {
+    check(parent, label, on, choose, spoken, idle) {
       const button = add(parent, "button", "check");
+      button.disabled = !!idle;
       add(button, "i"); if (label) add(button, "span", "", label);
       button.setAttribute("role", "checkbox"); button.setAttribute("aria-checked", String(on));
       if (spoken) button.setAttribute("aria-label", spoken);
       button.onclick = () => { choose(!on); renew(); };
+      tryOut(button, () => choose(!on));
     },
     field(parent, value, most, label, choose, plain) {
       const input = add(parent, "input", plain ? "plain" : "");
@@ -1327,6 +1348,38 @@ function controls(box, again) {
   };
   return kit;
 }
+// The home screen as a small picture: the real one, drawn unseen with other choices and copied. Nothing in it moves.
+let trying = false, mini = null;
+function drawMini(choose) {
+  if (!mini?.isConnected) return;
+  const before = { raw, picked, idleOpen, everyRow, hoverAccount, folding, screen }, home = $("home"), shut = $("detail").hidden, now = performance.now();
+  trying = true; folding = 1; picked = null; idleOpen = everyRow = false; hoverAccount = -1; screen = "home"; builtFor = rowsFor = "";
+  $("detail").hidden = true; home.hidden = false; home.classList.add("unseen");
+  if (choose) choose(); else refresh();
+  for (const s of spots) s.shown = s.target;
+  heights = bars(displayHours()); fillAt = -1e9; flip = null; chads = []; current = null; ripples = [];
+  drawPunches(now); drawStrip(now); drawMarks(0);
+  const tall = home.offsetHeight, scale = Math.min(168 / 420, 332 / tall), copy = home.cloneNode(true), from = home.querySelectorAll("canvas");
+  copy.classList.remove("unseen");
+  copy.querySelectorAll("canvas").forEach((canvas, i) => { if (from[i].width && from[i].height) canvas.getContext("2d").drawImage(from[i], 0, 0); });
+  const root = document.createElement("div"), card = add(root, "div", "card");
+  root.inert = true; root.className = $("root").className; root.style.cssText = `transform:scale(${scale});left:${(188 - 420 * scale) / 2}px`;
+  add(card, "div", "sheet"); card.append(copy);
+  mini.replaceChildren(root);
+  home.hidden = true; home.classList.remove("unseen"); $("detail").hidden = shut;
+  ({ raw, picked, idleOpen, everyRow, hoverAccount, folding, screen } = before);
+  setPrefs(JSON.stringify(raw)); builtFor = rowsFor = "";
+  readColors(); tabs = view(data || { running: [], accounts: {}, generated_at: seconds() }, seconds()).accounts; setSpots();
+  trying = false;
+}
+// Pointing at a choice shows it on the small tab, and leaving takes it back. After a click it shows what is, until the next one.
+let settled = "", clicked = "";
+function tryOut(button, choose) {
+  const name = () => [...$("settings").querySelectorAll(REAL)].indexOf(button);
+  button.onpointerenter = button.onfocus = () => { if (mini?.isConnected && settled !== name()) { settled = ""; drawMini(choose); } };
+  button.onpointerleave = button.onblur = () => { if (!mini?.isConnected || !button.isConnected) return; settled = ""; drawMini(); };
+  button.addEventListener("click", () => { clicked = name(); }, true);
+}
 const showAmount = value => change({ show: Object.fromEntries(PARTS.map(part => [part, AMOUNTS[value].includes(part)])) });
 function buildSettings() {
   const box = $("settings");
@@ -1334,20 +1387,23 @@ function buildSettings() {
   const top = add(box, "div", "top"), back = add(top, "button", "back", "Back");
   back.style.marginLeft = "-8px"; back.onclick = () => go("home");
   add(top, "h2", "", "Settings");
-  const { rule, pick, check, field } = controls(box, buildSettings);
-  pick(box, [["look", "Look"], ["accounts", "Accounts"], ["words", "Words"]], page, value => { page = value; });
+  const { rule, pick, check, field, rolls } = controls(box, buildSettings);
+  pick(box, [["look", "Look"], ["accounts", "Accounts"], ["words", "Words"]], page, value => { page = value; }, "pages");
   if (page === "look") {
-    rule("How much");
-    pick(box, [["glance", "Glance"], ["regular", "Regular"], ["full", "Full"]], amount(prefs.show), showAmount);
-    const parts = add(box, "div", "two"); parts.style.marginTop = "8px";
-    for (const part of PARTS) check(parts, LABELS[part], prefs.show[part], on => change({ show: { ...prefs.show, [part]: on } }));
-    rule("Paper and ink");
-    controls(box, buildSettings).rolls(box, prefs.paper, value => change({ paper: value }));
-    const set = add(box, "div", "set"); set.style.marginTop = "8px";
+    const look = add(box, "div", "look"), small = add(look, "button", "mini"), side = add(look, "div", "side");
+    small.setAttribute("aria-label", "How it looks, back to the tab"); small.onclick = () => go("home");
+    add(side, "h3", "", "How much");
+    pick(side, [["glance", "Glance"], ["regular", "Regular"], ["full", "Full"]], amount(prefs.show), showAmount, "", "How much");
+    add(side, "h3", "", "Paper");
+    rolls(side, prefs.paper, value => change({ paper: value }));
     for (const [key, label, options] of [["ink", "Ink", [["black", "Black"], ["account", "By account"]]], ["bars", "Bars", [["auto", "Auto"], ["upright", "Upright"], ["lying", "Lying"]]],
                                          ["edge", "Edge", [["round", "Round"], ["torn", "Torn"]]], ["light", "Light", [["system", "Auto"], ["light", "Light"], ["dark", "Dark"]]]]) {
-      add(set, "span", "", label); pick(set, options, prefs[key], value => change({ [key]: value }));
+      add(side, "h3", "", label); pick(side, options, prefs[key], value => change({ [key]: value }), "", label);
     }
+    rule("On the tab");
+    const parts = add(box, "div", "two"), needs = { cost: "total", detail: "sessions" };
+    for (const part of PARTS) check(parts, LABELS[part], prefs.show[part], on => change({ show: { ...prefs.show, [part]: on } }), "", !prefs.show[needs[part] || part] && needs[part]);
+    mini = small; drawMini();
   } else if (page === "accounts") {
     rule("Shown, and on receipts");
     for (const [id, name] of ACCOUNTS) {

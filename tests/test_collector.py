@@ -1,5 +1,5 @@
 """Made-up logs only. No network, no accounts."""
-import fcntl, json, os, shutil, sqlite3, sys, tempfile, time, unittest
+import fcntl, json, os, shutil, sqlite3, sys, tempfile, time, types, unittest
 from datetime import datetime
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -7,6 +7,7 @@ TMP = tempfile.mkdtemp()
 os.environ["AGENT_USAGE_USER_HOME"], os.environ["AGENT_USAGE_DATA"] = TMP, os.path.join(TMP, "data")
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import collector as c
+from agents import base, claude as claude_code, codex, gemini, muse
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "accounts.json")) as file:
     SETUP = json.load(file)
 c.use(SETUP)
@@ -102,6 +103,31 @@ class Collector(unittest.TestCase):
                  "cache_creation_input_token_cost_above_1hr": 8, "output_cost_per_token": 20}
         self.assertEqual(c.cost(rates, 1, 1, 1, 1, 1), 38)
 
+    def test_a_long_request_costs_what_long_requests_cost(self):
+        prices = {"m": {"input_cost_per_token": 1, "output_cost_per_token": 2, "cache_read_input_token_cost": .5,
+                        "input_cost_per_token_above_100k_tokens": 5, "output_cost_per_token_above_100k_tokens": 10, "cache_read_input_token_cost_above_100k_tokens": 3}}
+        db, now = sqlite3.connect(":memory:"), int(time.time())
+        db.executescript(c.SCHEMA)
+        for key, read in (("short", 99_000), ("long", 100_001)):  # the size of each request decides, not their sum
+            db.execute("insert into events values(?,'codex',?,'m','','s',1000,?,0,0,10)", (key, now - 60, read - 1000))
+        want = (1000 + 98_000 * .5 + 20) + (5000 + 99_001 * 3 + 100)
+        self.assertEqual(c.totals(db, prices, now - 3600)["codex"]["api_cost_usd"], want)
+        month = c.recaps(db, prices, now)["month"]["accounts"]["codex"]
+        self.assertEqual((month["api_cost_usd"], month["sessions"]), (want, 1))
+
+    def test_the_last_reading_before_each_reset_is_kept(self):
+        def read(used, resets, at, status="ok", window="week"):
+            c.keep_readings(self.db, {"codex": {"status": status, "windows": [base.window(window, used, resets, at, 1)]}})
+        week = 1_800_000_000
+        read(20, week, week - 9000)
+        read(58, week + 7, week - 60)            # the same week: tools move the reset by some seconds
+        read(40, week, week - 5000)              # an older reading never replaces a newer one
+        read(3, week + 7 * 86400, week + 600)    # the next week is a new line
+        read(99, week, week - 1, status="unknown")
+        read(12, None, week + 700)               # without a reset nobody knows which week it was
+        self.assertEqual(self.db.execute("select account, window, used_pct, read_at from readings order by resets_at").fetchall(),
+                         [("codex", "week", 58, week - 60), ("codex", "week", 3, week + 600)])
+
     def test_hours_end_with_the_current_one(self):
         self.add(claude("x", 7), claude("y", 5))
         self.scan()
@@ -152,10 +178,10 @@ class Collector(unittest.TestCase):
         self.assertEqual(c.window("5h", 104, 1000, 900, now=999)["used_pct"], 104)
 
     def test_limit_replies(self):
-        got = c.codex_windows({"primary": {"usedPercent": 3, "windowDurationMins": 300, "resetsAt": 99}, "secondary": None}, 50)
+        got = codex.windows({"primary": {"usedPercent": 3, "windowDurationMins": 300, "resetsAt": 99}, "secondary": None}, 50)
         self.assertEqual([(w["window"], w["used_pct"]) for w in got["windows"]], [("5h", 3)])
-        self.assertEqual(c.muse_windows({"allowance": None, "hint": "none"}, 50)["status"], "unknown")
-        got = c.muse_windows({"allowance": {"window": {"usedPercent": 9, "resetsAtMs": 99000}, "weekly": {"usedPercent": 40}}}, 50)
+        self.assertEqual(muse.windows({"allowance": None, "hint": "none"}, 50)["status"], "unknown")
+        got = muse.windows({"allowance": {"window": {"usedPercent": 9, "resetsAtMs": 99000}, "weekly": {"usedPercent": 40}}}, 50)
         self.assertEqual([w["used_pct"] for w in got["windows"]], [9, 40])
 
     def test_failed_tool_keeps_its_last_reading(self):
@@ -186,11 +212,11 @@ class Asking(unittest.TestCase):
         def fake(path, now=None):
             calls.append(path)
             return c.result([c.window("week", 5, 9999999999, 1)])
-        saved, c.LIMITS = c.LIMITS, {"antigravity": (None, c.limits_antigravity)}
+        saved, c.LIMITS = c.LIMITS, {"antigravity": (None, gemini.limits({"home": ".cache/agy-worker", "limits": "auto"})[1])}
         os.makedirs(TMP + "/.local/bin", exist_ok=True)
         open(TMP + "/.local/bin/agy", "w").close()
         try:
-            with mock.patch.object(c.agy_limits, "limits", fake):
+            with mock.patch.object(gemini, "quota", fake):
                 first = c.all_limits({})
                 c.all_limits({"accounts": {"antigravity": {"limits": first["antigravity"]}}})
         finally:
@@ -200,7 +226,7 @@ class Asking(unittest.TestCase):
 
     def test_a_tool_that_started_a_model_turn_is_not_asked_again_that_day(self):
         calls, saved = [], c.LIMITS
-        c.LIMITS = {"claude": (None, lambda: calls.append(1) or c.result([], c.TURN))}
+        c.LIMITS = {"claude": (None, lambda: calls.append(1) or c.result([], base.TURN))}
         try:
             first = c.all_limits({})
             first["claude"]["asked_at"] -= 3600
@@ -215,12 +241,12 @@ class Asking(unittest.TestCase):
 class Usage(unittest.TestCase):
     def test_usage_text_gives_both_windows_and_their_resets(self):
         now = c.seconds("2026-12-28T20:00:00+00:00")
-        got = c.claude_usage_windows("Current session: 16% used \u00b7 2h of 5h \u00b7 resets Dec 28 at 4:30pm (America/Chicago)\n"
+        got = claude_code.usage_windows("Current session: 16% used \u00b7 2h of 5h \u00b7 resets Dec 28 at 4:30pm (America/Chicago)\n"
                                      "Current week (all models): 4% used \u00b7 day 4 of 7 \u00b7 resets Jan 1, 2027 at 1pm (America/Chicago)\n", now)
         self.assertEqual([(w["window"], w["used_pct"], w["resets_at"]) for w in got["windows"]],
                          [("5h", 16.0, c.seconds("2026-12-28T16:30:00-06:00")), ("week", 4.0, c.seconds("2027-01-01T13:00:00-06:00"))])
-        self.assertEqual(c.reset_time("1pm", "America/Chicago", now), c.seconds("2026-12-29T13:00:00-06:00"))
-        self.assertEqual(c.claude_usage_windows("nothing here", now)["status"], "unknown")
+        self.assertEqual(claude_code.reset_time("1pm", "America/Chicago", now), c.seconds("2026-12-29T13:00:00-06:00"))
+        self.assertEqual(claude_code.usage_windows("nothing here", now)["status"], "unknown")
 
 
 class Agy(unittest.TestCase):
@@ -236,6 +262,46 @@ class Agy(unittest.TestCase):
         c.scan_file(db, "antigravity", path, words, reader)
         self.assertEqual(db.execute("select count(*), sum(input), sum(cache_read), sum(output) from events").fetchone(),
                          (1, 100, 300, 20))
+
+
+class NewTool(unittest.TestCase):
+    """The shape every file in agents/ has. A tool that nobody here has heard of is found, counted, asked and kept."""
+    def setUp(self):
+        self.tool = types.ModuleType("agents.example")
+        def read(line, state):
+            return [base.event("example:" + line["id"], base.seconds(line["at"]), line["model"], line.get("cwd"), "s", 5, 0, 0, 0, line["out"])]
+        def limits(account):
+            return (None, lambda: base.result([base.window("week", 30, 9999999999, 1)], account["home"]))
+        vars(self.tool).update(ID="example", NAME="Example", LABEL="Example Code", HOME=".example", MORE=(".example-*",), LOGS="logs/**/*.jsonl", WORDS=(b'"out"',), read=read, limits=limits)
+        c.AGENTS["example"] = self.tool
+        self.addCleanup(c.use, SETUP)
+        self.addCleanup(c.AGENTS.pop, "example")
+        for name in (".example", ".example-work"):
+            os.makedirs(os.path.join(TMP, name, "logs/a"))
+            self.addCleanup(shutil.rmtree, os.path.join(TMP, name))
+            with open(os.path.join(TMP, name, "logs/a/1.jsonl"), "w") as log:
+                log.write(json.dumps({"id": name, "at": datetime.fromtimestamp(time.time()).astimezone().isoformat(), "model": "m-1", "out": 7}) + "\n")
+
+    def test_one_file_is_all_a_new_tool_needs(self):
+        found = [a for a in c.find() if a["tool"] == "example"]
+        self.assertEqual([(a["id"], a["name"], a["label"], a["home"], a["private"], a["links"]) for a in found],
+                         [("example", "Example", "Example Code", ".example", False, False), ("example-work", "Work", "Example Work", ".example-work", True, False)])
+        c.use({"accounts": found})
+        db = sqlite3.connect(":memory:")
+        db.executescript(c.SCHEMA)
+        c.scan(db, 30)
+        self.assertEqual(sorted(db.execute("select account, input, output from events")), [("example", 5, 7), ("example-work", 5, 7)])
+        got = c.all_limits({})
+        self.assertEqual((got["example"]["windows"][0]["used_pct"], got["example-work"]["note"]), (30, ".example-work"))
+
+    def test_every_real_one_has_the_same_shape(self):
+        self.assertEqual([a for a in c.AGENTS if a != "example"], ["claude", "codex", "muse", "antigravity"])
+        for id, tool in c.AGENTS.items():
+            self.assertEqual(tool.ID, id)
+            for name, kind in (("NAME", str), ("LABEL", str), ("HOME", str), ("MORE", tuple), ("LOGS", str), ("WORDS", tuple)):
+                self.assertIsInstance(getattr(tool, name), kind, id + " " + name)
+            file, ask = tool.limits({"home": tool.HOME, "limits": "auto"})
+            self.assertTrue(callable(tool.read) and (file or ask), id)
 
 
 class Setup(unittest.TestCase):
@@ -299,7 +365,7 @@ class Setup(unittest.TestCase):
         good = c.find()[0]
         c.save_accounts([good])
         before = open(c.CONFIG).read()
-        for bad in ([], None, {}, [5], [good, good], [dict(good, id="../x")], [dict(good, id="")], [dict(good, tool="other")], [dict(good, home=".gone")],
+        for bad in ([], None, {}, [5], [good, good], [dict(good, id="../x")], [dict(good, id="")], [dict(good, tool="other")], [dict(good, tool=["claude"])], [dict(good, home=".gone")],
                     [dict(good, name=" ")], [dict(good, name="x" * 15)], [dict(good, label="x" * 25)], [dict(good, limits="often")]):
             with self.assertRaises(ValueError, msg=str(bad)):
                 c.save_accounts(bad)
@@ -423,7 +489,7 @@ class Setup(unittest.TestCase):
         self.log(".claude-side/projects/a/1.jsonl")
         json.dump(reading, open(TMP + "/.claude.json", "w"))  # the first one keeps its file beside its folder, every other one inside
         json.dump(reading, open(TMP + "/.claude-side/.claude.json", "w"))
-        with mock.patch.object(c, "ask_claude", side_effect=lambda folder: asked.append(folder) or c.result([c.window("week", 9, 9999999999, 1)])):
+        with mock.patch.object(claude_code, "ask", side_effect=lambda folder: asked.append(folder) or c.result([c.window("week", 9, 9999999999, 1)])):
             c.use({"accounts": c.find()})
             first = c.all_limits({})
             self.assertEqual(([v["windows"][0]["used_pct"] for v in first.values()], asked), ([30, 30], []))

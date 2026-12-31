@@ -1,0 +1,12 @@
+name: Something else
+description: It broke, it's confusing, or you have an idea
+body:
+  - type: textarea
+    attributes:
+      label: What happened, or what would you like?
+      description: Please look over a screenshot for project names first.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Your macOS version
