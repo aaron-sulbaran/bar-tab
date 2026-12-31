@@ -4,7 +4,8 @@
 <script>
 // Every one of them is printed by the app itself.
 const SLIPS = [["week", { paper: "pink" }], ["last_week", { paper: "white", numbers: "short", count: "all" }], ["month", { paper: "blue", chart: false, code: false }], ["today", { paper: "green", name: "@you" }]];
-for (const [period, slip] of SLIPS) {
+const CLOSED = [["closed&only=claude-pro", { paper: "white" }], ["closed", { paper: "canary" }], ["closed&only=claude-ultra", { paper: "pink" }]];
+for (const [period, slip] of location.search ? CLOSED : SLIPS) {
   const app = document.createElement("iframe"), shown = document.createElement("img"); document.body.append(shown, app);
   app.src = "../../app/widget.html?screen=receipts&period=" + period + "&prefs=" + encodeURIComponent(JSON.stringify({ accounts: { antigravity: { show: false, receipt: false } }, slip: { shape: "paper", ...slip } }));
   app.onload = () => setTimeout(async () => { shown.src = "data:image/png;base64," + await app.contentWindow.eval("picture()"); }, 900);

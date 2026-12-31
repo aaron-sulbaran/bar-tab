@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 process.env.TZ = "America/Chicago";
 const html = readFileSync(new URL("../app/widget.html", import.meta.url), "utf8");
 const logic = html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
-const { tanks, duration, modelName, sessionLink, view, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail } =
-  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, moves, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail }")();
+const { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed } =
+  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed }")();
 
 // The accounts come from the file. These are the made-up ones of the tests.
 const SIX = JSON.parse(readFileSync(new URL("accounts.json", import.meta.url), "utf8")).accounts;
@@ -110,15 +110,6 @@ const tests = {
     assert.deepEqual(said, ["low", "back", "turn", "done"].map(kind => ({ text: "Hm", kind, account: "claude-pro" })));
     setPrefs(null);
   },
-  "moves: who started a session and who wrote"() {
-    const file = (at, hours, ...ids) => ({ generated_at: at, running: ids.map(id => ({ id, account: "codex", state: "working" })), accounts: { codex: { hours } } });
-    const codex = (a, b) => moves(a, b)[3], hour = Math.floor(NOW / 3600) * 3600;
-    assert.deepEqual(codex(file(hour, [1, 5]), file(hour + 60, [1, 5], "a")), { started: true, wrote: false });
-    assert.deepEqual(codex(file(hour, [1, 5], "a"), file(hour + 60, [1, 9], "a")), { started: false, wrote: true });
-    assert.deepEqual(codex(file(hour - 60, [1, 5]), file(hour, [5, 0])), { started: false, wrote: false }); // a new hour alone is no writing
-    assert.deepEqual(codex(file(hour - 60, [1, 5]), file(hour, [5, 2])), { started: false, wrote: true });
-    assert.equal(codex(file(hour, undefined), file(hour + 60, [3])).wrote, true);
-  },
   "messages split into boards that fit, or scroll"() {
     assert.deepEqual(pages("Codex is back"), ["Codex is", "back"]);
     assert.deepEqual(pages("Your turn: Website redesign"), ["Your turn:", "Website", "redesign"]);
@@ -191,6 +182,35 @@ const tests = {
     assert.deepEqual([receipt(data, "month"), receipt({}, "today"), receipt(null, "today")], [null, null, null]);
     setPrefs('{"accounts":{"claude-work":{"receipt":true},"claude-ultra":{"show":false}}}');
     assert.equal(receipt(data, "last_week").written, 9100);
+    setPrefs(null);
+  },
+  "a closed tab: what was left when a week ended, and nothing of work"() {
+    const weekLong = 7 * 86400, noon = at("2026-12-29T12:00:00-06:00"), now = noon + 600;
+    const week = (end, used, before = 480) => ({ at: end, used_pct: used, read_at: end - before });
+    const data = { closed: { codex: { weeks: [week(noon, 29)], busiest: "2026-12-23" }, "claude-work": { weeks: [week(noon, 1)], busiest: null },
+      "claude-pro": { weeks: [week(noon - 86400, 57.6, 4 * 3600), week(noon - 86400 - weekLong, 62)], busiest: "2026-12-27" } },
+      accounts: { "claude-ultra": { limits: { windows: [{ window: "week", used_pct: 5, resets_at: noon + 2 * 86400 }] } } } };
+    const all = closing(data, now);
+    // A reading more than an hour old is an upper limit, because more may have been used after it.
+    assert.deepEqual(all.lines, [{ id: "claude-pro", name: "Pro", left: 42, most: true }, { id: "codex", name: "Codex", left: 71, most: false }]);
+    assert.deepEqual([all.title, all.dates, all.left, all.most, all.closing, all.off], ["Tabs closed", "The last week of each tab", 57, true, true, false]);
+    const own = closing(data, now, "claude-pro");
+    assert.deepEqual([own.title, own.dates, own.left, own.most, own.busiest, own.read, own.weeks], ["Tab closed", "12/21/26 to 12/28/26", 42, true, "Sunday", "4h before the end", [{ left: 38, most: false }, { left: 42, most: true }]]);
+    assert.deepEqual([closing(data, now, "codex").read, closing(data, now, "codex").weeks.length], ["", 1]);  // a fresh reading needs no word
+    assert.ok(!/ork/.test(JSON.stringify(all)) && closing(data, now, "claude-work").off, "nothing of work");
+    // Before the first one: who closes next.
+    assert.deepEqual([closing({ ...data, closed: {} }, now).lines, closing({ ...data, closed: {} }, now).next], [[], "Ultra closes first, Thu 12pm"]);
+    assert.deepEqual([closing({ ...data, closed: {} }, now, "claude-ultra").next, closing({ ...data, closed: {} }, now).dates], ["Ultra closes Thu 12pm", ""]);
+    const soon = { ...data, closed: {}, accounts: { ...data.accounts, "claude-work": { limits: { windows: [{ window: "week", used_pct: 5, resets_at: noon + 86400 }] } } } };
+    assert.equal(closing(soon, now).next, "Ultra closes first, Thu 12pm", "not even the name of work");
+    assert.equal(closing({ closed: { codex: { weeks: [week(noon, 104)] } } }, now).left, 0);  // some tools count past 100
+    assert.deepEqual([closing({ accounts: {} }, now).next, closing(null, now)], ["", null]);
+    // It is news once, for a week, until it was opened.
+    assert.deepEqual(lastClosed(data, now), { id: "codex", name: "Codex", at: noon });
+    assert.equal(lastClosed(data, noon + weekLong + 1), null);
+    setPrefs(JSON.stringify({ closed: noon - 5 })); assert.equal(lastClosed(data, now).id, "codex");
+    setPrefs(JSON.stringify({ closed: noon })); assert.equal(lastClosed(data, now), null);
+    setPrefs(JSON.stringify({ closed: "x" })); assert.equal(current().closed, 0);
     setPrefs(null);
   },
   "the barcode is Code 39: nine marks and a gap for each sign, three of them wide"() {

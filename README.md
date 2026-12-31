@@ -94,6 +94,8 @@ Right-click the icon, choose **Quit Bar Tab** and move the app to the Trash. Wha
 
 The icon in the menu bar is the same bars, only small, and one turns red when its week is nearly used up. A checkered bar has plenty left for the week but nothing for the next few hours.
 
+When you open the panel, what was used since you last looked falls out of the bars, one piece of paper for every percent.
+
 If a session runs in the Claude app, a click on it takes you there. Bar Tab can also tell you when it's your turn, when an agent is done, or when a limit is low or has refilled. You choose which of those you hear about, and you can change the words.
 
 ## Receipts
@@ -130,6 +132,16 @@ Any day, week or month prints as a receipt.
 </p>
 
 Then copy it, save it or post it on X. X doesn't take a picture from a link, so Bar Tab copies it and you press Command V. If you let it, it does that for you, but it never presses Post.
+
+### When a week ends
+
+When a plan's week is over, its tab closes. That receipt says what you used and what you left on the table, beside the weeks before it. Until you've seen it, the button at the bottom of the panel says whose tab was closed.
+
+<p align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="media/closed-night.png"><img src="media/closed-day.png" width="100%" alt="Three receipts that say Tab closed. Pro used 58% of its week and left 42% on the table, below that are its last six weeks. The one in the middle lists four plans, with 35% left on average."></picture>
+</p>
+
+It counts from the day you install Bar Tab, because no tool tells you about a week that's gone.
 
 ### Why one week can be 51 million or 10 billion
 
