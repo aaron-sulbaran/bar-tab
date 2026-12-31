@@ -2,9 +2,12 @@
 <div class="card" id="card">
   <div class="sheet"><div class="roll" id="roll"></div></div>
   <div class="screen" id="home">
+    <div id="lead" hidden><div role="status"><div class="r"><h2 id="lead-name"></h2><span id="lead-icon" class="small-icon" aria-hidden="true" hidden></span></div><p id="lead-say"></p></div>
+      <div class="r"><button id="lead-skip" class="back">Skip</button><span id="lead-at"></span><button id="lead-next">Next</button></div><hr></div>
     <h1><button id="title" aria-label="Bar Tab, change the paper">Bar Tab</button></h1>
     <hr>
     <div class="r"><span id="when"></span><span id="working"></span></div>
+    <div id="trouble" class="low" hidden></div>
     <div class="fh"><span>Left this week</span><i></i><span class="way" id="way">
       <button class="up" data-way="upright" aria-label="Upright bars"><b></b><b></b><b></b></button><button class="flat" data-way="lying" aria-label="Lying bars"><b></b><b></b><b></b></button></span></div>
     <div class="bars" id="bars"><canvas id="punches"></canvas><div class="tip about" id="about" hidden></div></div>
@@ -16,7 +19,7 @@
     </div>
     <div class="strip" id="strip" tabindex="0"><canvas id="lights" width="752" height="100" style="width:376px;height:50px" role="img"></canvas><div class="axis" id="axis" aria-hidden="true"><span></span><span></span><span></span></div><div class="tip" id="tip" aria-live="polite" hidden></div></div>
     <hr>
-    <div class="foot"><button id="to-receipts">Receipts</button><button id="to-settings">Settings</button></div>
+    <div class="foot"><button id="to-receipts">Receipts</button><button id="to-guide" aria-label="Guide, what's where and tips"><i>?</i></button><button id="to-settings">Settings</button></div>
   </div>
   <div class="screen" id="receipts" hidden>
     <div class="when"><div class="tabs" id="periods"></div><div class="steps" id="steps"><button id="older" aria-label="Older" aria-describedby="since"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M4 0h3v2H4zM2 2h3v2H2zM0 4h3v2H0zM2 6h3v2H2zM4 8h3v2H4z"/></svg></button><button id="newer" aria-label="Newer"><svg viewBox="0 0 8 10" aria-hidden="true"><path d="M1 0h3v2H1zM3 2h3v2H3zM5 4h3v2H5zM3 6h3v2H3zM1 8h3v2H1z"/></svg></button><div class="tip" id="since"></div></div></div>
@@ -29,5 +32,6 @@
   </div>
   <div class="screen" id="settings" hidden></div>
   <div class="screen" id="setup" hidden></div>
+  <div class="screen" id="guide" hidden></div>
 </div>
 </div>

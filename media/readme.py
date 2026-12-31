@@ -36,13 +36,15 @@ Bar Tab sits in your Mac's menu bar and shows how much is left on each of your A
 
 ## Download
 
-{middle(f'<a href="{REPO}/releases/latest/download/Bar-Tab.zip">{still("go-get", "Download Bar Tab", "240")}</a>')}
+{middle(f'<a href="{REPO}/releases/latest/download/Bar-Tab.dmg">{still("go-get", "Download Bar Tab", "240")}</a>')}
 
 It's smaller than 1 MB and free. You need a Mac with Apple silicon and macOS 13 or newer.
 
-1. Unzip it and move **Bar Tab** to your Applications folder.
-2. Open it. The first time, your Mac says that Apple couldn't check the app, because I don't have a paid developer account with them. Go to **System Settings**, then **Privacy & Security**, scroll down and press **Open Anyway**. You only do this once.
-3. Choose which agents go on your tab.
+1. Open the download and drag **Bar Tab** onto the Applications folder beside it.
+2. Open Bar Tab from your Applications folder. The first time, your Mac says that Apple couldn't check the app, because I don't have a paid developer account with them. Press **Done**, go to **System Settings**, then **Privacy & Security**, scroll down and press **Open Anyway**. You do this once for every version you download.
+3. Choose which agents go on your tab. A short walkthrough then shows you what's where.
+
+For a newer version, quit Bar Tab, drag the new one over and choose **Replace**. Your numbers and settings stay.
 
 <details>
 <summary>I'd rather build it myself</summary>
@@ -60,7 +62,7 @@ open "bar-tab/mac/build/Bar Tab.app"
 <details>
 <summary>Take it out again</summary>
 
-Right-click the icon, choose **Quit Bar Tab** and move the app to the Trash. What it has counted is in `~/.local/share/agent-usage`, and you can delete that folder too.
+In **Settings**, **App**, take the tick off **Open when my Mac starts** and press **Quit**. Then move the app to the Trash. What it has counted is in `~/.local/share/agent-usage`, and you can delete that folder too.
 
 </details>
 
@@ -91,6 +93,10 @@ Point at the graph at the bottom, and the last 60 hours turn into the last 30 da
 {middle(film("days", "The mouse rests on the small graph of hours. It fades into 30 days with their dates, and a note says what each account wrote on the day under the mouse.", "460"))}
 
 When you open the panel, what was used since you last looked falls out of the bars, one piece of paper for every percent.
+
+Five short stops show you around after the setup. The **?** at the bottom brings them back whenever you like, with a guide and a few tips that use your own numbers, such as which plan to start with today.
+
+{middle(film("tour", "A walkthrough on the real panel. One part after the other stays dark while the rest turns pale, and a few words at the top say what it is.", "360"))}
 
 If a session runs in the Claude app, a click on it takes you there. Bar Tab can also tell you when it's your turn, when an agent is done, or when a limit is low or has refilled. You choose which of those you hear about, and you can change the words.
 
@@ -178,7 +184,7 @@ An account with a name like "work" or "client" starts out as private. It has a b
 
 In Settings a small copy of your tab stands beside the choices. Point at one and you see it there before you pick it.
 
-Bar Tab follows your Mac's light and dark mode. Right-click the icon to pin it to your desktop, pause the notes or open it at login. Control Option T opens it from anywhere.
+Bar Tab follows your Mac's light and dark mode. Control Option T opens it from anywhere. It starts together with your Mac, unless you say no. That switch, the shortcut and pinning the tab to your desktop are in **Settings**, **App**.
 
 ## What it reads
 

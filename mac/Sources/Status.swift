@@ -29,7 +29,13 @@ final class Status {
             DispatchQueue.main.async { (NSApp.delegate as? App)?.toggle() }
             return noErr
         }, 1, &spec, nil, &handler)
-        RegisterEventHotKey(UInt32(kVK_ANSI_T), UInt32(controlKey | optionKey),
+        listen(for: Shortcut(app.settings.string(forKey: "key")))
+    }
+    func listen(for key: Shortcut) {
+        if let hotKey { UnregisterEventHotKey(hotKey) }
+        hotKey = nil
+        guard key != .off else { return }
+        RegisterEventHotKey(UInt32(key == .b ? kVK_ANSI_B : kVK_ANSI_T), UInt32(controlKey | optionKey),
             EventHotKeyID(signature: 0x544D4143, id: 1), GetApplicationEventTarget(), 0, &hotKey)
     }
     func remove() {
@@ -85,7 +91,22 @@ final class Status {
 extension App {
     func drawIcon() {
         guard let button = status.item.button else { return }
-        let weeks = usage.bars.isEmpty ? [0] : usage.bars  // never an invisible icon
+        guard !usage.bars.isEmpty else {  // no numbers yet: a small receipt, so there is something to find
+            let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+                let paper = NSBezierPath()
+                paper.move(to: NSPoint(x: 4, y: 16)); paper.line(to: NSPoint(x: 14, y: 16)); paper.line(to: NSPoint(x: 14, y: 2))
+                for (i, x) in stride(from: 12.0, through: 4, by: -2).enumerated() { paper.line(to: NSPoint(x: x, y: i % 2 == 0 ? 4 : 2)) }
+                paper.close()
+                for (y, width) in [(12.0, 6.0), (9, 6), (6, 3)] { paper.append(NSBezierPath(rect: NSRect(x: 6, y: y, width: width, height: 1))) }
+                paper.windingRule = .evenOdd
+                NSColor.black.setFill(); paper.fill()
+                return true
+            }
+            image.isTemplate = true
+            button.image = image; button.alphaValue = 1
+            return button.setAccessibilityLabel("Bar Tab")
+        }
+        let weeks = usage.bars
         var ink = NSColor.black
         button.effectiveAppearance.performAsCurrentDrawingAppearance {
             if usage.low { ink = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor }

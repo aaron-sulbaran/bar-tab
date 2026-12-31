@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>The window of the disk image</title>
+<!-- 640 x 560 points, of which 412 to 452 show: some people have a tab bar in every Finder window. background.mjs
+     photographs it once and twice as large. Finder puts the middle of the two icons at 180,176 and 460,176. -->
+<style>
+@font-face{font-family:Wide;src:url(../../app/type/BarTab-Wide.ttf)}@font-face{font-family:Narrow;src:url(../../app/type/BarTab-Narrow.ttf)}
+*{box-sizing:border-box;margin:0}body{width:640px;height:560px;background:#f7c948;color:#17191d;font:16px/20px Narrow;overflow:hidden;position:relative;-webkit-font-smoothing:antialiased}
+.slot{position:absolute;left:26px;right:26px;top:16px;height:8px;border-radius:4px;background:#17191d;z-index:2}
+.paper{position:absolute;left:48px;right:48px;top:20px;height:390px;filter:drop-shadow(0 8px 12px #17191d40)}
+.paper>div{height:100%;background:#eff1f4;padding:20px 26px 0;-webkit-mask:linear-gradient(#000 0 0) 0 0/100% calc(100% - 8px) no-repeat,conic-gradient(from -45deg at 50% 100%,#000 90deg,#0000 0) 0 100%/16px 8px repeat-x}
+h1{font:400 44px/36px Wide;word-spacing:-.42em;text-align:center}
+hr{border:0;height:2px;margin:11px 0;background:repeating-linear-gradient(90deg,#17191d 0 6px,#0000 6px 10px)}
+.row{height:186px;position:relative}.arrow{position:absolute;left:50%;top:57px;transform:translateX(-50%);display:block}
+.fh{display:flex;align-items:center;gap:8px;line-height:16px;margin:2px 0 8px}.fh i{flex:1;height:2px;background:linear-gradient(270deg,#17191d 60%,#0000 0) 0 0/10px 2px round}
+.r{display:flex;justify-content:space-between;margin-top:7px;height:24px;align-items:center}.r span{color:#17191dd0}.r b{font-weight:400;background:#17191d;color:#eff1f4;padding:3px 8px 1px;border-radius:4px}
+</style>
+<div class="slot"></div>
+<div class="paper"><div>
+  <h1>Bar Tab</h1><hr>
+  <div class="row"><svg class="arrow" width="102" height="42" viewBox="0 0 102 42" fill="#17191d"></svg></div>
+  <div class="fh"><span>Only the first time you open it</span><i></i></div>
+  <div class="r"><span>Your Mac can't check the app</span><b>Done</b></div>
+  <div class="r"><span>System Settings, Privacy &amp; Security</span><b>Open Anyway</b></div>
+</div></div>
+<script>
+// The arrow is punched like the bars.
+const arrow = document.querySelector(".arrow"), cell = (c, r) => { const b = document.createElementNS("http://www.w3.org/2000/svg", "rect"); b.setAttribute("x", c * 6); b.setAttribute("y", r * 6); b.setAttribute("width", 5); b.setAttribute("height", 5); arrow.append(b); };
+for (let c = 0; c < 13; c++) for (const r of [2, 3, 4]) cell(c, r);
+for (let c = 0; c < 4; c++) for (let r = c; r <= 6 - c; r++) cell(13 + c, r);
+</script>

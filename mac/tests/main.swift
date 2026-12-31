@@ -125,6 +125,46 @@ check([60, 90, 91].map { Fresh.due(age: $0, configured: true, resting: false, si
 check([91, 600, 601].map { Fresh.due(age: $0, configured: true, resting: true, sinceLast: 999) }, [false, false, true], "nobody at the Mac: every ten minutes")
 check([54, 55].map { Fresh.due(age: 999, configured: true, resting: false, sinceLast: $0) }, [false, true], "a run that failed is not repeated at once")
 
+check(Fresh.due(age: -7200, configured: true, resting: false, sinceLast: 999), true, "the clock was set back")
+
+// Opening at login. macOS answers "not found" for an app that never registered, which is .off here.
+func login(_ wish: Bool?, _ state: Login.State, updated: Bool = false, placed: Bool = true, setUp: Bool = true) -> Login.Step {
+    Login.step(wish: wish, state: state, updated: updated, placed: placed, setUp: setUp)
+}
+check(login(nil, .off), .register, "set up before it was ever asked: once")
+check(login(nil, .off, setUp: false), .none, "the setup asks first")
+check(login(nil, .on), .keep, "switched on in 1.3: that wish is kept, so taking it out later counts")
+check(login(true, .on), .none, "nothing to do")
+let agent = Login.agent("/Applications/Bar Tab.app")
+check(agent["ProgramArguments"] as? [String], ["/usr/bin/open", "/Applications/Bar Tab.app", "--args", "--at-login"], "the second way opens this copy, quietly")
+check(agent["RunAtLoad"] as? Bool, true, "at login")
+check(agent["AssociatedBundleIdentifiers"] as? [String], ["com.aaronsulbaran.bar-tab"], "System Settings knows whose it is")
+check(agent["KeepAlive"] == nil, true, "and never again after Quit")
+check(Login.opens(agent, "/Applications/Bar Tab.app"), true, "it is this copy's")
+check(Login.opens(agent, "/home/a/Applications/Bar Tab.app"), false, "another folder's file does not count")
+check(Login.opens(nil, "/Applications/Bar Tab.app"), false, "no file")
+check(Login.step(wish: nil, state: .off, updated: true, placed: true, setUp: true, removed: true), .forget, "switched on and off again in 1.3")
+check(login(true, .off, updated: true), .register, "a new version was put in its place, and macOS lost it")
+check(login(true, .off), .forget, "taken out of the list in System Settings")
+check([login(true, .blocked, updated: true), login(nil, .blocked)], [.forget, .forget], "switched off in System Settings: a later version leaves it off, wherever it lies")
+check(login(false, .blocked), .none, "that is known already")
+check(login(false, .on), .keep, "switched on again in System Settings")
+check([login(false, .off, updated: true), login(false, .off)], [.none, .none], "nobody wants it")
+check([login(nil, .off, placed: false), login(true, .off, updated: true, placed: false), login(true, .off, placed: false)], [.none, .none, .none], "not from Downloads, or its own copy of it")
+let homes = ["/Applications", "/home/a/Applications"]
+check(["/Applications/Bar Tab.app", "/home/a/Applications/Bar Tab.app", "/home/a/Applications/Tools/Bar Tab.app"].map { Login.placed($0, in: homes) }, [true, true, true], "in Applications")
+check(["/home/a/Downloads/Bar Tab.app", "/private/var/folders/x/AppTranslocation/1/d/Bar Tab.app", "/Applications2/Bar Tab.app"].map { Login.placed($0, in: homes) }, [false, false, false], "anywhere else")
+
+// A count that fails says why, in words.
+check(Trouble.words(python: false, error: ""), "Python is gone from this Mac, so nothing is counted", "no Python")
+check(Trouble.words(python: true, error: "sqlite3.OperationalError: database or disk is full"), "The disk is full, so nothing is counted", "full")
+check(Trouble.words(python: true, error: "OSError: [Errno 28] No space left on device: '/home/a/x'"), "The disk is full, so nothing is counted", "full, said by the system")
+check(Trouble.words(python: true, error: "sqlite3.DatabaseError: database disk image is malformed"), "The saved counts are damaged, so nothing is counted", "damaged")
+check(Trouble.words(python: true, error: "accounts.json cannot be used, so nothing was counted. Choose the accounts again"), "The list of agents is damaged. Choose them again in Settings", "a broken list")
+check(Trouble.words(python: true, error: "KeyError: 'secret-project'"), "The last count failed. Bar Tab tries again every minute", "anything else, without what it said")
+
+check(["t", "b", "off", "x", ""].map { Shortcut($0) }, [.t, .b, .off, .t, .t], "an unknown shortcut is the usual one")
+
 let some: Set = ["/usr/local/bin/python3", "/usr/bin/python3"]
 check(Python.path(tools: false) { _ in true }, "/opt/homebrew/bin/python3", "Homebrew's Python first")
 check(Python.path(tools: true) { some.contains($0) }, "/usr/local/bin/python3", "then the one from python.org")
