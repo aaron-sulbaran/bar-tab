@@ -33,7 +33,8 @@ print(json.dumps(data))
 P
 defaults write "bt-test-$$" prefs -string '{"accounts":{"claude-work":{"show":false}},"paper":"pink","edge":"torn","light":"light","test":"kept"}'  # preferences reach the page and the icon
 BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* --probe > "$temp/dropped.json" &
-BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* --probe --pinned > "$temp/probe.json" & wait
+mkdir -p "$temp/data"; cp "$temp/usage.json" "$temp/data/"  # an older receipt is asked of the app's own collector, about a made-up home
+AGENT_USAGE_USER_HOME="$temp/home" AGENT_USAGE_DATA="$temp/data" BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* --probe --pinned > "$temp/probe.json" & wait
 BAR_TAB_USAGE="$temp/usage.json" BAR_TAB_SUITE="bt-test-$$" "$app/Contents/MacOS/"* & closed=$!
 sleep 4; before="$(ps -o time= -p $closed)"; sleep 5; after="$(ps -o time= -p $closed)"; kill $closed
 python3 - "$before" "$after" <<'P'
@@ -55,6 +56,7 @@ assert got["policy"] == 1 and got["canBecomeKey"] is False, got
 assert got["width"] == 460 and got["height"] == page["height"], (got["height"], page["height"])  # the window is as tall as its page
 assert page["names"] == ["Ultra", "Pro", "Codex", "Muse", "Gemini"] and page["weeks"] == [9, 52, 85, None, None], page
 assert page["prefs"] == "kept", page
+assert page["receipt"]["to"] - page["receipt"]["from"] == 29 * 86400 and page["receipt"]["accounts"] == {} and page["refused"], page  # February 2020
 assert page["note"]["paper"] == "#f5b8c8" and page["note"]["torn"] is True and got["type"] == "BarTab Narrow", got  # what a note is printed on, and in
 assert got["bars"] == [9, 52, 85, None, None] and got["low"] is True and got["icon"] is True and got["sharing"] == 0, got
 down = json.loads(open(sys.argv[2]).read().strip().splitlines()[-1])

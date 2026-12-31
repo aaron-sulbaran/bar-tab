@@ -58,7 +58,10 @@ class Check(unittest.TestCase):
         db.executescript(c.SCHEMA)
         c.scan(db, 3)
         self.assertEqual(self.run_check("--days", "2")[0], 0)
-        db.execute("update events set output=output+40 where account='codex'")
+        db.executemany("insert into history values(?,0)", [("claude",), ("codex",)])
+        c.roll(db, {}, time.time() + 20 * 86400)  # old answers become sums, and the check still agrees
+        self.assertEqual(self.run_check("--days", "2")[0], 0)
+        db.execute("update sums set output=output+40 where account=(select id from names where text='codex')")
         db.commit()
         code, said = self.run_check("--days", "2")
         self.assertEqual(code, 1)

@@ -29,8 +29,8 @@ def first(account, info, start, end, fresh):
     else:
         db = sqlite3.connect("file:%s?mode=ro" % os.path.join(collector.DATA, "usage.db"), uri=True)
     return {model or "unknown": counts for model, *counts in db.execute(
-        """select model, sum(input), sum(cache_read), sum(cache_write), sum(cache_write_1h), sum(output), count(*) from events
-        where account=? and ts>=? and ts<? group by 1""", (account, start, end))}
+        """select model, sum(input), sum(cache_read), sum(cache_write), sum(cache_write_1h), sum(output), sum(answers) from (%s)
+        where account=? and ts>=? and ts<? group by 1""" % collector.answers_sql(db, {}, start, end), (account, start, end))}
 
 
 def second(tool, folder, start, end):

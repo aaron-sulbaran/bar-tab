@@ -86,13 +86,17 @@ Right-click the icon, choose **Quit Bar Tab** and move the app to the Trash. Wha
 
 The icon in the menu bar is the same bars, only small, and one turns red when its week is nearly used up. A checkered bar has plenty left for the week but nothing for the next few hours.
 
+Point at the graph at the bottom, and the last 60 hours turn into the last 30 days. Each day says who used how much, and a click prints its receipt.
+
+{middle(film("days", "The mouse rests on the small graph of hours. It fades into 30 days with their dates, and a note says what each account wrote on the day under the mouse.", "460"))}
+
 When you open the panel, what was used since you last looked falls out of the bars, one piece of paper for every percent.
 
 If a session runs in the Claude app, a click on it takes you there. Bar Tab can also tell you when it's your turn, when an agent is done, or when a limit is low or has refilled. You choose which of those you hear about, and you can change the words.
 
 ## Receipts
 
-Any day, week or month prints as a receipt.
+Any day, week, month or year prints as a receipt.
 
 <table>
 <tr>
@@ -109,9 +113,25 @@ Any day, week or month prints as a receipt.
 </tr>
 </table>
 
-{middle(still("receipts", "Four receipts side by side on pink, white, blue and green paper, for this week, last week, this month and today."))}
+{middle(still("receipts", "Four receipts side by side on pink, white, blue and green paper, for last week, this year, November and today."))}
 
 Then copy it, save it or post it on X. X doesn't take a picture from a link, so Bar Tab copies it and you press Command V. If you let it, it does that for you, but it never presses Post.
+
+### How far back it goes
+
+As far as the logs on your Mac do. The arrows step back in time. Click a month in the chart and it opens, and so does a day in it.
+
+{middle(film("back", "The receipt of a whole year. The mouse points at the back arrow, which says since when it is counted. A click on November opens that month, and a click on one of its days opens that day.", "460"))}
+
+| | How long it keeps its logs |
+| --- | --- |
+| **Claude Code** | [30 days](https://code.claude.com/docs/en/data-usage), then it deletes them. You can change that with `cleanupPeriodDays` in its settings |
+| **Codex** | I found nothing that deletes them |
+| **Muse Code** | I found nothing that deletes them |
+
+So with Claude Code you'll probably start with about a month. From then on your history grows, because what Bar Tab has counted stays when a tool deletes its logs. Point at the back arrow to see since when it counts, or look in Settings under Accounts, where every account has its own date.
+
+It doesn't fill up your disk either. After three days Bar Tab adds the single answers up and keeps only the sums. 400,000 answers take about 15 MB, and Settings says how much yours take.
 
 ### When a week ends
 
@@ -119,7 +139,7 @@ When a plan's week is over, its tab closes. That receipt says what you used and 
 
 {middle(still("closed", "Three receipts that say Tab closed. Pro used 58% of its week and left 42% on the table, below that are its last six weeks. The one in the middle lists four plans, with 35% left on average."))}
 
-It counts from the day you install Bar Tab, because no tool tells you about a week that's gone.
+Codex writes into its logs how much of a week was used, so its older weeks are there from the start. The others don't, so theirs count from the day you install Bar Tab.
 
 ### Why one week can be 51 million or 10 billion
 
@@ -166,7 +186,7 @@ Your numbers stay on your Mac. There's no account and no tracking, and a receipt
 
 | It reads | For |
 | --- | --- |
-| The logs in `~/.claude/projects`, `~/.codex/sessions` and `~/.local/share/muse/sessions` | When something ran, in which folder, with which model, and how many tokens it took |
+| The logs in `~/.claude/projects`, `~/.codex/sessions`, `~/.codex/archived_sessions` and `~/.local/share/muse/sessions` | When something ran, in which folder, with which model, and how many tokens it took |
 | The limits Claude Code last saved in `~/.claude.json` | What's left. If there are none, it runs Claude Code's own `/usage` |
 | The answers of `codex app-server` and `muse usage` | What's left on those plans |
 | The small status files in `~/.claude/sessions`, the Claude app's own session files, and the list of running programs | Who's working, since when, and what the session is called |

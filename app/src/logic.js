@@ -87,8 +87,8 @@ function duration(since, now) {
 }
 
 function modelName(id) {
-  const match = /^claude-([a-z]+)-(\d+)-(\d{1,2})(-\d{8})?$/.exec(id || "");
-  return match ? match[1][0].toUpperCase() + match[1].slice(1) + " " + match[2] + "." + match[3] : id || "";
+  const match = /^claude-([a-z]+)-(\d+)(-\d{1,2})?(-\d{8})?$/.exec(id || "");
+  return match ? match[1][0].toUpperCase() + match[1].slice(1) + " " + match[2] + (match[3] || "").replace("-", ".") : id || "";
 }
 
 function sessionLink(id) {
@@ -103,6 +103,7 @@ function until(at, now) {
 
 // 159768520 as "159.8M", or "159.8 million".
 const SIZES = [[1e12, "T", "trillion"], [1e9, "B", "billion"], [1e6, "M", "million"], [1e3, "K", "thousand"]];
+const megabytes = bytes => (bytes < 1e7 ? Math.max(.1, bytes / 1e6).toFixed(1) : Math.round(bytes / 1e6)) + " MB";
 function short(n, words) {
   for (const [size, letter, word] of SIZES) {
     const fine = size === 1e3 ? 1 : 10, value = Math.round(n / size * fine) / fine;  // thousands need no decimals
@@ -217,21 +218,53 @@ function notes(before, after, now) {
 
 // ---- receipts ----
 
-const PERIODS = [["today", "Today"], ["yesterday", "Yesterday"], ["week", "This week"], ["last_week", "Last week"], ["month", "This month"], ["closed", "Closed"]];
+const KINDS = [["day", "Day"], ["week", "Week"], ["month", "Month"], ["year", "Year"], ["closed", "Closed"]];
+const MONTHS = "January February March April May June July August September October November December".split(" ");
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const oclock = hour => (hour + 11) % 12 + 1 + (hour < 12 ? " AM" : " PM");
 const numeric = seconds => { const d = new Date(seconds * 1000); return [d.getMonth() + 1, d.getDate(), d.getFullYear() % 100].map(n => String(n).padStart(2, "0")).join("/"); };
 
 // What one receipt says. `only` is an account id, or null for every account that may be on a receipt.
-function receipt(data, period, only = null) {
-  const recap = data?.recaps?.[period];
+// A day, week, month or year so many steps back, cut at local midnights and Mondays.
+function span(kind, back, now) {
+  const at = new Date(now * 1000), year = at.getFullYear(), month = at.getMonth(), day = at.getDate();
+  const start = n => kind === "year" ? new Date(year - n, 0) : kind === "month" ? new Date(year, month - n) : new Date(year, month, kind === "week" ? day - (at.getDay() + 6) % 7 - 7 * n : day - n);
+  const first = start(back);
+  return { from: first / 1000, to: back ? start(back - 1) / 1000 : now, day: dateOf(first) };
+}
+// How many steps back the one is that this time falls in.
+function stepsTo(kind, time, now) {
+  const then = new Date(span(kind, 0, time).from * 1000), last = new Date(span(kind, 0, now).from * 1000);
+  if (kind === "year") return last.getFullYear() - then.getFullYear();
+  if (kind === "month") return (last.getFullYear() - then.getFullYear()) * 12 + last.getMonth() - then.getMonth();
+  return Math.round((last - then) / 86400e3 / (kind === "week" ? 7 : 1));
+}
+function spanName(kind, back, now) {
+  const first = new Date(span(kind, back, now).from * 1000);
+  if (kind === "day") return ["Today", "Yesterday"][back] || DAYS[first.getDay()];
+  if (kind === "week") return ["This week", "Last week"][back] || back + " weeks ago";
+  return back ? kind === "month" ? MONTHS[first.getMonth()] : String(first.getFullYear()) : "This " + kind;
+}
+// The file holds the receipts people open most. One made before midnight is not today's any more.
+const READY = { day: ["today", "yesterday"], week: ["week", "last_week"], month: ["month"] };
+function ready(data, kind, back, now) {
+  const recap = data?.recaps?.[READY[kind]?.[back]];
+  return recap?.from === span(kind, back, now).from ? recap : null;
+}
+const onReceipts = (id, only) => !!prefs.accounts[id]?.receipt && (only ? only === id : prefs.accounts[id].show);
+// When counting starts, for those who can be on the receipt.
+function oldest(data, only = null) {
+  const times = Object.entries(data?.history?.since || {}).filter(([id, at]) => at && onReceipts(id, only)).map(([, at]) => at);
+  return times.length ? Math.min(...times) : null;
+}
+function receipt(recap, kind, title, only = null, since = null) {
   if (!recap) return null;
   const lines = [], models = {}, whole = [], all = prefs.slip.count === "all";
   let sessions = 0, written = 0, cost = 0, more = false;
   for (const [id] of ACCOUNTS) {
     const own = recap.accounts[id];
     const amount = own && (all ? own.tokens : own.written);
-    if (!amount || !prefs.accounts[id].receipt || (only ? only !== id : !prefs.accounts[id].show)) continue;
+    if (!amount || !onReceipts(id, only)) continue;
     const named = prefs.accounts[id].name;
     lines.push({ id, count: own.sessions, name: named === ACCOUNTS.find(a => a[0] === id)[1] ? longName(id) : named, written: amount });
     sessions += own.sessions; written += amount; cost += own.api_cost_usd; more ||= own.unpriced_tokens > 0;
@@ -239,13 +272,13 @@ function receipt(data, period, only = null) {
     (all && own.bars_all || own.bars).forEach((value, i) => { whole[i] = (whole[i] || 0) + value; });
   }
   lines.sort((a, b) => b.written - a.written);
-  const day = period === "today" || period === "yesterday", from = numeric(recap.from), last = numeric(recap.to - 1);
-  const top = whole.indexOf(Math.max(...whole, 0)), first = new Date(recap.from * 1000);
+  const day = kind === "day", from = numeric(!day && since > recap.from && since < recap.to ? since : recap.from), last = numeric(recap.to - 1);
+  const top = whole.indexOf(Math.max(...whole, 0)), weekday = DAYS[new Date(recap.from * 1000).getDay()];
   return {
-    title: PERIODS.find(([id]) => id === period)[1], dates: day ? DAYS[first.getDay()] + " " + from : from === last ? from : from + " to " + last,
-    lines, sessions, written, cost, more, all, bars: whole, day, off: !!only && !prefs.accounts[only].receipt,
+    title, dates: day ? title === weekday ? from : weekday + " " + from : from === last ? from : from + " to " + last,
+    lines, sessions, written, cost, more, all, bars: whole, day, kind, from: recap.from, next: since >= recap.to ? "Counted since " + numeric(since) : "", off: !!only && !prefs.accounts[only].receipt,
     models: Object.entries(models).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, value]) => ({ name, share: Math.round(value / Object.values(models).reduce((a, b) => a + b) * 100) })).filter(m => m.share > 0),
-    busiest: !written ? "" : day ? oclock(top) : period === "month" ? numeric(recap.from + top * 86400 + 43200).slice(0, 5) : DAYS[(top + 1) % 7],
+    busiest: !written ? "" : day ? oclock(top) : kind === "year" ? MONTHS[top] : kind === "month" ? numeric(recap.from + top * 86400 + 43200).slice(0, 5) : DAYS[(top + 1) % 7],
     active: whole.filter(Boolean).length,
   };
 }
@@ -306,6 +339,31 @@ function together(data) {
   const lists = shownAccounts().map(([id]) => data?.accounts?.[id]?.hours || []);
   const length = Math.max(0, ...lists.map(list => list.length));
   return Array.from({ length }, (_, i) => lists.reduce((sum, list) => sum + (list[i - (length - list.length)] || 0), 0));
+}
+
+const number = n => Math.round(n).toLocaleString("en-US"), money = n => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dateOf = date => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+// The last 30 days, oldest first, with who wrote how much. The file goes back 30 times 24 hours, so the day before them is only half there.
+const LAST = 30;
+function lastDays(data, now, only = null) {
+  const today = new Date(now * 1000);
+  return Array.from({ length: LAST }, (_, i) => {
+    const date = new Date(today.getFullYear(), today.getMonth(), today.getDate() - LAST + 1 + i), key = dateOf(date);
+    const day = { at: date.getTime() / 1000, back: LAST - 1 - i, written: 0, all: 0, cost: 0, more: false, who: [] };
+    for (const [id] of shownAccounts()) {
+      const use = (!only || only === id) && data?.accounts?.[id]?.usage?.["30d"]?.days?.[key];
+      if (!use || !use.output) continue;
+      day.written += use.output; day.all += use.tokens; day.cost += use.api_cost_usd; day.more ||= use.unpriced_tokens > 0;
+      day.who.push({ id, name: prefs.accounts[id].name, written: use.output });
+    }
+    day.who.sort((a, b) => b.written - a.written);
+    return day;
+  });
+}
+// What a day says when it is pointed at. For one account its line would only repeat the sum.
+function daySays(day, only, cost) {
+  const lines = !day.written ? [] : [...only ? [["Read and written", short(day.all), null]] : day.who.map(a => [a.name, short(a.written), a.id]), ...cost ? [["At API prices", money(day.cost) + (day.more ? "+" : ""), null]] : []];
+  return { head: [["Today", "Yesterday"][day.back] || DAYS[new Date(day.at * 1000).getDay()].slice(0, 3) + " " + numeric(day.at), day.written ? short(day.written) + " tokens" : "Nothing"], lines };
 }
 
 function clock(now) {

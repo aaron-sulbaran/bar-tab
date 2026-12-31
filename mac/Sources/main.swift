@@ -199,7 +199,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigation
               const watch = new MutationObserver(() => { if (data) { watch.disconnect(); resolve(); } });
               watch.observe(document.body, {subtree: true, childList: true});
             });
-            if (typeof probe === "function") return JSON.stringify(probe());
+            if (typeof probe === "function") return JSON.stringify(await probe());
             return JSON.stringify({
               names: blocks.map(b => b.name.textContent), weeks: blocks.map(b => b.week),
               rows: lines.filter(l => !l.box.hidden).map(l => l.name.textContent),

@@ -35,6 +35,11 @@ def event(key, ts, model, cwd, session, uncached, cache_read, cache_write, cache
             "cache_write_1h": cache_write_1h, "output": output}
 
 
+def reading(window, resets_at, used_pct, read_at):
+    """What a log said was left of a limit window. Kept beside the readings from asks."""
+    return {"window": window, "resets_at": resets_at, "used_pct": used_pct, "read_at": read_at}
+
+
 def window(name, used, resets_at, read_at, now=None):
     """A window whose reset time has passed is empty again, whatever was read before."""
     now = now or time.time()

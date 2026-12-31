@@ -3,7 +3,7 @@
 @media(prefers-color-scheme:dark){body{background:#17191d}}</style><body>
 <script>
 // Every one of them is printed by the app itself.
-const SLIPS = [["week", { paper: "pink" }], ["last_week", { paper: "white", numbers: "short", count: "all" }], ["month", { paper: "blue", chart: false, code: false }], ["today", { paper: "green", name: "@you" }]];
+const SLIPS = [["week.1", { paper: "pink" }], ["year", { paper: "white", numbers: "short", count: "all" }], ["month.1", { paper: "blue", code: false }], ["day", { paper: "green", name: "@you" }]];
 const CLOSED = [["closed&only=claude-pro", { paper: "white" }], ["closed", { paper: "canary" }], ["closed&only=claude-ultra", { paper: "pink" }]];
 for (const [period, slip] of location.search ? CLOSED : SLIPS) {
   const app = document.createElement("iframe"), shown = document.createElement("img"); document.body.append(shown, app);

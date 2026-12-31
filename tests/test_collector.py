@@ -1,5 +1,5 @@
 """Made-up logs only. No network, no accounts."""
-import fcntl, json, os, shutil, sqlite3, sys, tempfile, time, types, unittest
+import contextlib, fcntl, io, json, os, shutil, sqlite3, sys, tempfile, time, types, unittest
 from datetime import datetime
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -67,6 +67,21 @@ class Collector(unittest.TestCase):
         count = {"type": "event_msg", "timestamp": AT, "payload": {"type": "token_count", "info": {"total_token_usage": use, "last_token_usage": use}}}
         self.add({"type": "session_meta", "payload": {"id": "s", "cwd": TMP}}, count, count)
         self.assertEqual(self.scan("codex"), (1, 100, 0, 0, 0, 7))
+
+    def test_codex_logs_say_what_was_left_of_past_weeks(self):
+        week = 1_798_000_200
+        def said(at, used, resets, **more):
+            return {"type": "event_msg", "timestamp": datetime.fromtimestamp(at, ZoneInfo("UTC")).isoformat(), "payload": {"type": "token_count", "info": None, "rate_limits": dict({
+                "limit_id": "codex", "primary": {"used_percent": 77.0, "window_minutes": 300, "resets_at": at + 100}, "secondary": {"used_percent": used, "window_minutes": 10080, "resets_at": resets}}, **more)}}
+        self.add({"type": "session_meta", "payload": {"id": "s", "cwd": TMP}}, said(week - 9000, 20.0, week), said(week - 60, 58.0, week + 7), said(week - 5000, 40.0, week),
+                 said(week + 600, 3.0, week + 7 * 86400), said(week - 10, 99.0, week, limit_id="codex_other"), {"type": "event_msg", "timestamp": AT, "payload": {"type": "token_count", "rate_limits": None}})
+        self.assertEqual(self.scan("codex")[0], 0)
+        odd = said(week - 1, 1.0, 10 ** 20)  # a reading nobody can store, on the line of an answer
+        odd["payload"]["info"] = {"total_token_usage": {"total_tokens": 23}, "last_token_usage": {"input_tokens": 1, "output_tokens": 22, "total_tokens": 23}}
+        self.add(odd)
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(self.scan("codex")[5], 22)
+        self.assertEqual(self.db.execute("select account, window, used_pct, read_at from readings order by resets_at").fetchall(), [("a", "week", 58, week - 60), ("a", "week", 3, week + 600)])
 
     def test_muse_counts_a_copied_record_once(self):
         def line(id):
@@ -162,6 +177,135 @@ class Collector(unittest.TestCase):
         self.assertNotIn("b", got["week"]["accounts"])
         month = got["month"]["accounts"]["a"]["bars"]
         self.assertEqual((len(month), month[0], month[29], sum(month)), (31, 2, 110, 1118))
+
+    def here(self, *accounts):
+        """These accounts are chosen, and their folders are there."""
+        chosen = mock.patch.dict(c.ACCOUNTS, {account: {"home": "", "tool": "claude", "name": account, "label": account, "private": False} for account in accounts})
+        chosen.start()
+        self.addCleanup(chosen.stop)
+
+    def many(self, now):
+        """Answers of 300 days: two accounts, models and folders, long and short requests, sessions that run over days."""
+        for i in range(600):
+            self.db.execute("insert into events values(?,?,?,?,?,?,?,?,?,?,?)",
+                            ("k%d" % i, "codex" if i % 3 else "claude-pro", now - 60 - i * 43_201, "mno"[i % 3], TMP + "/code/" + "ab"[i // 7 % 2], "s%d" % (i // 5),
+                             1000 + i, 99_000 * (i % 2) + i, i % 11, i % 13, i))
+        return {"m": {"input_cost_per_token": 1e-6, "output_cost_per_token": 2e-6, "input_cost_per_token_above_50k_tokens": 3e-6}, "n": {"input_cost_per_token": 5e-6}}
+
+    def test_old_answers_become_sums_and_no_number_changes(self):
+        zone, now = ZoneInfo("America/Chicago"), c.seconds("2026-12-30T14:33:20-06:00")
+        prices = self.many(now)
+        self.here("codex", "claude-pro")
+        months = ["2026-%02d-15" % month for month in range(3, 13)]
+        def numbers(at):
+            return json.dumps([c.recaps(self.db, prices, at, zone), c.totals(self.db, prices, now - 5 * 86400), c.by_hour(self.db, at)]
+                              + [c.receipt(self.db, prices, kind, day, at, zone) for kind in ("day", "week", "month", "year") for day in months], sort_keys=True)
+        before = numbers(now)
+        self.db.execute("insert into history values('codex',0)")
+        c.roll(self.db, prices, now)
+        self.assertEqual(numbers(now), before)
+        kept = dict(self.db.execute("select account, min(ts) from events where model != 'o' group by 1").fetchall())  # o has no price yet, and waits
+        self.assertLess(kept["claude-pro"], now - 290 * 86400)  # its old logs have not all been read, so its answers still have to tell copies apart
+        self.assertEqual(c.KEEP, 3)
+        self.assertTrue(now - (c.KEEP + 1) * 86400 <= kept["codex"] <= now - (c.KEEP - 1) * 86400)
+        self.db.execute("insert into history values('claude-pro',0)")
+        for days in (0, 0, 1, 4, 30):  # again on the same day, the days after, and after a holiday
+            c.roll(self.db, prices, now + days * 86400)
+            self.assertEqual(numbers(now), before, days)
+        self.assertEqual(self.db.execute("select count(*) from events").fetchone()[0], 0)
+
+    def test_a_copy_of_an_answer_that_was_summed_is_not_counted_again(self):
+        now = c.seconds(AT) + 20 * 86400
+        self.here("a")
+        self.add(claude("x", 50))
+        self.scan()
+        self.db.execute("insert into history values('a',0)")
+        c.roll(self.db, {}, now)
+        with open(self.path, "w") as copy:  # an old session is taken up again: its past is copied into the new log
+            copy.write("\n".join(json.dumps(line) for line in (claude("x", 50), dict(claude("y", 7), timestamp="2027-01-15T09:00:00.000Z"))) + "\n")
+        self.db.execute("delete from files")
+        self.scan()
+        year = c.receipt(self.db, {}, "year", "2026-07-01", now, ZoneInfo("America/Chicago"))["accounts"]["a"]
+        self.assertEqual((year["written"], c.receipt(self.db, {}, "month", "2027-01-01", now)["accounts"]["a"]["written"]), (50, 7))
+
+    def test_an_answer_that_comes_again_with_a_later_date_is_the_same_answer(self):
+        # Its blocks have times of their own, and one of them may be on the other side of the border.
+        now = c.seconds(AT) + 20 * 86400
+        self.here("a")
+        self.add(claude("x", 50), dict(claude("x", 98), timestamp="2026-12-27T10:00:00.000Z"))
+        self.scan()
+        self.db.execute("insert into history values('a',0)")
+        c.roll(self.db, {}, now)
+        with open(self.path, "w") as copy:
+            copy.write("\n".join(json.dumps(line) for line in (claude("x", 50), dict(claude("x", 98), timestamp="2027-01-14T10:00:00.000Z"))) + "\n")
+        self.db.execute("delete from files")
+        self.scan()
+        self.assertEqual(self.db.execute("select sum(output) from events").fetchone()[0], None)
+        self.assertEqual(self.db.execute("select sum(output) from sums").fetchone()[0], 98)
+
+    def test_an_answer_found_late_is_still_counted(self):
+        now = c.seconds(AT) + 20 * 86400
+        self.here("a")
+        self.db.execute("insert into history values('a',0)")
+        self.add(claude("x", 50))
+        self.scan()
+        c.roll(self.db, {}, now)
+        self.add(claude("late", 7))  # an older day than what was summed, but nobody has seen it
+        self.scan()
+        written = lambda at: c.receipt(self.db, {}, "month", "2026-12-26", at)["accounts"]["a"]["written"]
+        self.assertEqual(written(now), 57)
+        c.roll(self.db, {}, now + 2 * 86400)
+        self.assertEqual((written(now + 2 * 86400), self.db.execute("select count(*) from events").fetchone()[0]), (57, 0))
+
+    def test_a_model_without_a_price_yet_waits_two_weeks(self):
+        now, prices = c.seconds(AT) + 10 * 86400, {"known": {"input_cost_per_token": 1}}
+        self.here("a")
+        self.db.execute("insert into history values('a',0)")
+        self.add(claude("x", 1, model="known"), claude("y", 2, model="brand-new"))
+        self.scan()
+        c.roll(self.db, prices, now)
+        self.assertEqual(self.db.execute("select model from events").fetchall(), [("brand-new",)])
+        prices["brand-new"] = {"input_cost_per_token": 1, "input_cost_per_token_above_1k_tokens": 5}
+        c.roll(self.db, prices, now + 86400)
+        self.assertEqual(self.db.execute("select count(*) from events").fetchone()[0], 0)
+
+    def test_an_everyday_run_does_not_get_slower_with_the_years(self):
+        now = c.seconds(AT)
+        prices = self.many(now)
+        def work():
+            steps = [0]
+            def step():
+                steps[0] += 1
+            self.db.set_progress_handler(step, 100)
+            c.recaps(self.db, prices, now), c.closed(self.db, now), c.by_hour(self.db, now), c.since(self.db)
+            for days in (1, 7, 30):
+                c.totals(self.db, prices, now - days * 86400)
+            self.db.set_progress_handler(None, 0)
+            return steps[0]
+        self.db.executemany("insert into readings values(?,'week',?,50,?)", [("codex", now - 86400, now - 90000), ("gone", now - 900 * 86400, now - 901 * 86400)])
+        before = work()
+        self.db.executemany("insert into names(id,text) values(?,?)", [(i, "s%d" % i) for i in range(1000, 1100)] + [(1, "codex"), (2, "m"), (3, "/a")])
+        self.db.executemany("insert into sums values(?,1,?,3,2,0,1,1,1,1,1,1)", [((now - 60 * 86400) // 900 - i // 5, 1000 + i % 100) for i in range(60_000)])
+        self.assertLess(work(), before * 1.5)
+
+    def test_a_receipt_for_any_day_week_month_or_year(self):
+        zone = ZoneInfo("America/Chicago")
+        at = lambda *when: int(datetime(*when, tzinfo=zone).timestamp())
+        now = at(2026, 12, 30, 14, 30)
+        for i, (ts, output) in enumerate(((at(2025, 12, 31, 23, 59), 1), (at(2026, 1, 1, 0, 0), 2), (at(2026, 11, 1, 1, 30), 4), (at(2026, 11, 30, 23, 59), 8), (at(2026, 12, 1, 0, 0), 16), (now - 60, 32))):
+            self.db.execute("insert into events values(?,'a',?,'m','','s',0,0,0,0,?)", (str(i), ts, output))
+        def ask(kind, day):
+            got = c.receipt(self.db, {}, kind, day, now, zone)
+            return got["from"], got["to"], got["accounts"]["a"]["bars"] if got["accounts"] else None
+        self.assertEqual(ask("month", "2026-11-17"), (at(2026, 11, 1), at(2026, 12, 1), [4] + [0] * 28 + [8]))
+        self.assertEqual(ask("year", "2026-05-05"), (at(2026, 1, 1), now, [2] + [0] * 9 + [12, 48]))
+        self.assertEqual(ask("year", "2025-05-05"), (at(2025, 1, 1), at(2026, 1, 1), [0] * 11 + [1]))
+        self.assertEqual(ask("week", "2026-11-01"), (at(2026, 10, 26), at(2026, 11, 2), [0] * 6 + [4]))  # a Sunday, and the clocks change
+        self.assertEqual(ask("day", "2026-11-01"), (at(2026, 11, 1), at(2026, 11, 2), [0, 4] + [0] * 22))
+        self.assertEqual(ask("day", "2026-06-01"), (at(2026, 6, 1), at(2026, 6, 2), None))
+        self.assertEqual(ask("month", "2026-12-01")[1], now)
+        for kind, name in (("day", "today"), ("week", "week"), ("month", "month")):  # the same counting, asked in two ways
+            self.assertEqual(c.receipt(self.db, {}, kind, "2026-12-30", now, zone), c.recaps(self.db, {}, now, zone)[name])
 
     def test_a_closed_week_is_the_last_reading_before_its_reset(self):
         zone, week, noon = ZoneInfo("America/Chicago"), 7 * 86400, c.seconds("2026-12-29T12:00:00-06:00")
@@ -317,7 +461,7 @@ class NewTool(unittest.TestCase):
         self.assertEqual([a for a in c.AGENTS if a != "example"], ["claude", "codex", "muse", "antigravity"])
         for id, tool in c.AGENTS.items():
             self.assertEqual(tool.ID, id)
-            for name, kind in (("NAME", str), ("LABEL", str), ("HOME", str), ("MORE", tuple), ("LOGS", str), ("WORDS", tuple)):
+            for name, kind in (("NAME", str), ("LABEL", str), ("HOME", str), ("MORE", tuple), ("LOGS", (str, tuple)), ("WORDS", tuple)):
                 self.assertIsInstance(getattr(tool, name), kind, id + " " + name)
             file, ask = tool.limits({"home": tool.HOME, "limits": "auto"})
             self.assertTrue(callable(tool.read) and (file or ask), id)
@@ -531,6 +675,185 @@ class Setup(unittest.TestCase):
         told.clear()
         c.scan(db, 30, lambda done, total: told.append((done, total)))
         self.assertEqual(told, [(0, 0)])  # nothing is new
+
+    def old(self, path, days, id, output):
+        """A Codex log that was last written so many days ago."""
+        when, path = time.time() - days * 86400, os.path.join(TMP, path)
+        at = datetime.fromtimestamp(when, ZoneInfo("UTC")).isoformat()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as file:
+            for line in ({"type": "session_meta", "timestamp": at, "payload": {"id": id, "cwd": TMP}}, {"type": "token_usage_record", "timestamp": at, "payload": {"response_id": id, "usage": {"input_tokens": 1, "output_tokens": output}}}):
+                file.write(json.dumps(line) + "\n")
+        os.utime(path, (when, when))
+
+    def test_older_logs_are_read_bit_by_bit_and_only_then_summed(self):
+        for days, folder, output in ((2, "sessions", 1), (40, "sessions", 10), (100, "archived_sessions", 100), (300, "sessions", 1000)):
+            self.old(".codex/%s/%d.jsonl" % (folder, days), days, str(days), output)
+        c.use(c.load_config())
+        db = sqlite3.connect(os.path.join(tempfile.mkdtemp(dir=TMP), "usage.db"))
+        self.addCleanup(db.close)
+        db.executescript(c.SCHEMA)
+        written = lambda: db.execute("select coalesce(sum(output),0) from events").fetchone()[0]
+        c.scan(db, 30)
+        self.assertEqual(written(), 1)
+        self.assertFalse(c.older(db, 0))   # the time is up at once, but every call gets one log further, the newest first
+        self.assertEqual(written(), 11)
+        c.roll(db, {}, time.time())
+        self.assertEqual(written(), 11)    # too early to sum
+        self.assertTrue(c.older(db, 60))
+        self.assertEqual(written(), 1111)  # an archived session counts too
+        c.roll(db, {}, time.time())
+        self.assertEqual((written(), db.execute("select sum(output) from sums").fetchone()[0]), (1, 1110))
+        self.assertEqual(db.execute("select count(*) from files").fetchone()[0], 1)  # old logs need no bookmark any more
+        told = []
+        c.scan(db, 30, lambda done, total: told.append(total))
+        self.assertEqual((told, c.older(db, 60), written()), ([0], True, 1))
+        os.rename(os.path.join(TMP, ".codex/sessions/2.jsonl"), os.path.join(TMP, ".codex/archived_sessions/2.jsonl"))
+        c.scan(db, 30)
+        self.assertEqual(written(), 1)     # archived later, still counted once
+
+    def test_an_account_whose_folder_is_away_is_not_summed(self):
+        self.old(".codex/sessions/1.jsonl", 20, "1", 5)
+        c.use(c.load_config())
+        db = sqlite3.connect(":memory:")
+        db.executescript(c.SCHEMA)
+        c.scan(db, 30)
+        self.assertTrue(c.older(db, 60))
+        os.rename(os.path.join(TMP, ".codex"), os.path.join(TMP, ".codex-away"))
+        c.roll(db, {}, time.time())  # its logs may come back with answers of days that would be closed by then
+        self.assertEqual(db.execute("select count(*) from events").fetchone()[0], 1)
+        os.rename(os.path.join(TMP, ".codex-away"), os.path.join(TMP, ".codex"))
+        with mock.patch.dict(c.ACCOUNTS, clear=True):  # taken out for a while, the same
+            c.roll(db, {}, time.time())
+        self.assertEqual(db.execute("select count(*) from events").fetchone()[0], 1)
+        c.roll(db, {}, time.time())
+        self.assertEqual(db.execute("select count(*) from events").fetchone()[0], 0)
+
+    def fresh(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript(c.SCHEMA)
+        return db
+
+    def test_a_strange_line_costs_only_itself(self):
+        for days in (1, 40):
+            self.old(".codex/sessions/%d.jsonl" % days, days, str(days), 5)
+            path = os.path.join(TMP, ".codex/sessions/%d.jsonl" % days)
+            when, whole = os.path.getmtime(path), open(path).read().splitlines()
+            limits = {"type": "event_msg", "timestamp": AT, "payload": {"type": "token_count", "rate_limits": {"secondary": {"used_percent": 5.0, "window_minutes": 10080, "resets_at": "2026-12-28T00:00:00Z"}}}}
+            with open(path, "w") as file:
+                file.write("\n".join([whole[0], json.dumps(limits), json.dumps({"type": "token_usage_record", "timestamp": AT, "payload": {"response_id": ["odd"], "usage": {"input_tokens": 1}}}), whole[1]]) + "\n")
+            os.utime(path, (when, when))
+        c.use(c.load_config())
+        db = self.fresh()
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            c.scan(db, 30)
+            self.assertTrue(c.older(db, 60))
+        self.assertEqual(db.execute("select sum(output) from events").fetchone()[0], 10)
+        self.assertEqual([said.getvalue().count("%d.jsonl" % days) for days in (1, 40)], [1, 1])
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            c.scan(db, 30)
+        self.assertEqual(said.getvalue(), "")  # and it is not read again
+
+    def test_an_account_without_logs_waits_and_does_not_hold_up_the_rest(self):
+        self.old(".codex/sessions/1.jsonl", 40, "1", 5)
+        self.log(".claude/projects/a/1.jsonl", time.time() - 40 * 86400)
+        self.log(".claude-side/projects/a/1.jsonl", time.time() - 40 * 86400)
+        c.use(c.load_config())
+        os.rename(os.path.join(TMP, ".claude"), os.path.join(TMP, ".claude-gone"))                              # uninstalled
+        os.rename(os.path.join(TMP, ".claude-side/projects"), os.path.join(TMP, ".claude-side/not-there-now"))  # on a disk that is not plugged in
+        db = self.fresh()
+        self.assertTrue(c.older(db, 60))
+        self.assertEqual(db.execute("select account from history").fetchall(), [("codex",)])
+
+    def test_a_second_account_with_the_same_answers_adds_nothing(self):
+        for home in (".codex", ".codex-side"):
+            self.old(home + "/sessions/1.jsonl", 40, "1", 5)
+        self.old(".codex-side/sessions/2.jsonl", 41, "2", 7)
+        c.use(c.load_config())
+        db, both = self.fresh(), dict(c.ACCOUNTS)
+        self.assertEqual(len(both), 2)
+        c.ACCOUNTS.pop(sorted(both)[1])
+        c.scan(db, 30)
+        self.assertTrue(c.older(db, 60))
+        c.roll(db, {}, time.time())
+        c.ACCOUNTS.update(both)  # chosen after the first one was summed
+        self.assertTrue(c.older(db, 60))
+        c.roll(db, {}, time.time())
+        self.assertEqual(db.execute("select sum(output) from sums").fetchone()[0], 12)
+
+    def test_answers_an_older_version_brought_back_are_dropped_at_the_next_run(self):
+        self.old(".codex/sessions/1.jsonl", 20, "1", 5)
+        c.use(c.load_config())
+        db, now = sqlite3.connect(":memory:"), time.time()
+        self.addCleanup(db.close)
+        db.executescript(c.SCHEMA)
+        self.assertTrue(c.older(db, 60))
+        c.roll(db, {}, now)
+        db.execute("insert into events values('codex:1','codex',?,null,null,'1',1,0,0,0,5)", (int(now) - 20 * 86400,))
+        c.roll(db, {}, now + 60)
+        self.assertEqual(c.receipt(db, {}, "year", time.strftime("%Y-%m-%d", time.localtime(now - 20 * 86400)), now)["accounts"]["codex"]["written"], 5)
+
+    def test_nothing_is_summed_while_prices_are_unknown(self):
+        # Which price step a request falls under is written into the sum, for good.
+        self.old(".codex/sessions/1.jsonl", 20, "1", 5)
+        c.use(c.load_config())
+        os.makedirs(c.DATA, exist_ok=True)
+        left = []
+        for prices in ({}, {"m": {"input_cost_per_token": 1}}):
+            with mock.patch.multiple(c, load_prices=lambda: prices, all_limits=lambda old: {"codex": c.result([])}), mock.patch("running.now", return_value=[]):
+                self.assertTrue(c.collect(30))
+            with contextlib.closing(sqlite3.connect(os.path.join(c.DATA, "usage.db"))) as db:
+                left.append(db.execute("select count(*) from events").fetchone()[0])
+        self.assertEqual(left, [1, 0])
+
+    def test_a_receipt_only_reads(self):
+        os.makedirs(c.DATA, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(os.path.join(c.DATA, "usage.db"))) as db:
+            db.executescript(c.SCHEMA)
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("asked the network")), contextlib.redirect_stdout(io.StringIO()):
+            c.main(["receipt", "month", "2020-02-10"])
+        self.assertNotIn("prices.json", os.listdir(c.DATA))
+
+    def test_a_receipt_before_anything_was_counted_is_empty(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            c.main(["receipt", "month", "2020-02-10"])
+        got = json.loads(said.getvalue())
+        self.assertEqual((got["accounts"], got["to"] - got["from"], os.path.exists(os.path.join(c.DATA, "usage.db"))), ({}, 29 * 86400, False))
+
+    def test_a_finished_history_takes_little_room_and_can_be_asked_for(self):
+        self.old(".codex/sessions/1.jsonl", 70, "1", 5)
+        c.use(c.load_config())
+        os.makedirs(c.DATA, exist_ok=True)
+        path = os.path.join(c.DATA, "usage.db")
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.executescript(c.SCHEMA)
+            db.executemany("insert into events values(?,'codex',?,'gpt-x','/a/folder/with/a/long/name','a-session-with-a-long-name',1,1,1,1,1)",
+                           [("a-key-as-long-as-real-ones-are-%d" % i, int(time.time()) - 60 * 86400 + i) for i in range(20000)])
+            db.commit()
+        before = os.path.getsize(path)
+        with mock.patch.multiple(c, load_prices=lambda: {"m": {"input_cost_per_token": 1}}, all_limits=lambda old: {"codex": c.result([])}), mock.patch("running.now", return_value=[]):
+            self.assertTrue(c.collect(30))
+        self.assertLess(os.path.getsize(path), before / 7)  # what is left of each answer is 14 bytes
+        history = c.read_last()["history"]
+        self.assertFalse(history["reading"])
+        self.assertAlmostEqual(history["size"], os.path.getsize(path), delta=before / 20)
+        self.assertAlmostEqual(history["since"]["codex"], time.time() - 70 * 86400, delta=900)
+        day, said = time.strftime("%Y-%m-%d", time.localtime(time.time() - 70 * 86400)), io.StringIO()
+        with mock.patch.object(c, "load_prices", lambda: {}), contextlib.redirect_stdout(said):
+            c.main(["receipt", "year", day])
+        self.assertGreaterEqual(json.loads(said.getvalue())["accounts"]["codex"]["written"], 5)
+        for wrong in (["receipt"], ["receipt", "month"], ["receipt", "decade", day], ["receipt", "day", "2026-13-01"], ["receipt", "day", "yesterday"], ["receipt", "day", "9999-12-31"]):
+            with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stdout(io.StringIO()):
+                c.main(wrong)
+            self.assertEqual(stopped.exception.code, 2, wrong)
+
+    def test_the_price_list_keeps_only_what_is_used(self):
+        os.makedirs(c.DATA, exist_ok=True)
+        table = {"m": {"input_cost_per_token": 1, "output_cost_per_token": 2, "input_cost_per_token_above_200k_tokens": 3, "cache_read_input_token_cost": 4, "cache_creation_input_token_cost_above_1hr": 5, "supports_vision": True,
+                       "source": "https://example.com", "max_tokens": 9}, "picture": {"output_cost_per_image": 1}}
+        with mock.patch("urllib.request.urlopen", return_value=contextlib.closing(io.BytesIO(json.dumps(table).encode()))):
+            self.assertEqual(c.load_prices(), {"m": {k: v for k, v in table["m"].items() if "cost" in k}})
 
     def test_two_runs_never_overlap_and_the_file_names_every_account(self):
         self.log(".codex/sessions/1.jsonl", time.time())

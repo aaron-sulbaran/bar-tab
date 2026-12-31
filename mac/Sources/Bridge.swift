@@ -43,7 +43,8 @@ extension App: WKScriptMessageHandlerWithReply {
                     post: (data, text) => call("post", {data, text})},
             setup: {needed: \(collector.needed), find: () => call("find"), folder: () => call("folder"),
                     save: accounts => call("setup", accounts), progress: () => call("progress"), tools: () => call("tools")},
-            paste: {allowed: () => call("allowed"), allow: () => call("allow")}
+            paste: {allowed: () => call("allowed"), allow: () => call("allow")},
+            receipt: (kind, day) => call("receipt", {kind, day})
           } : undefined};
         })()
         """
@@ -164,6 +165,11 @@ extension App: WKScriptMessageHandlerWithReply {
             if let error = await collector.save(data) { return (nil, error) }
             collector.startCollect(saved: true)
             return (true, nil)
+        case "receipt":
+            guard let ask = value as? [String: Any], let kind = ask["kind"] as? String, let day = ask["day"] as? String,
+                  let found = await collector.receipt(kind, day), let object = try? JSONSerialization.jsonObject(with: found)
+            else { return (nil, "Cannot count that") }
+            return (object, nil)
         case "progress": return (collector.progress(), nil)
         case "tools":
             let task = Process()

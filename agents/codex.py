@@ -8,7 +8,7 @@ NAME = "Codex"
 LABEL = "Codex"
 HOME = ".codex"
 MORE = (".codex-*",)
-LOGS = "sessions/**/*.jsonl"
+LOGS = ("sessions/**/*.jsonl", "archived_sessions/**/*.jsonl")
 WORDS = (b'"session_meta"', b'"turn_context"', b'"token_usage_record"', b'"token_count"')
 
 
@@ -24,13 +24,32 @@ def read(line, state):
     elif kind == "token_usage_record" and payload.get("response_id"):
         state["records"] = True
         return _event("codex:" + payload["response_id"], line, payload.get("usage"), state)
-    elif kind == "event_msg" and payload.get("type") == "token_count" and not state.get("records"):
-        # Older logs have no per-request record. The running total tells repeats apart.
-        info = payload.get("info") or {}
-        total = (info.get("total_token_usage") or {}).get("total_tokens")
-        if total:
-            return _event("codex:%s:%s" % (state.get("session"), total), line, info.get("last_token_usage"), state)
+    elif kind == "event_msg" and payload.get("type") == "token_count":
+        found = []
+        if not state.get("records"):
+            # Older logs have no per-request record. The running total tells repeats apart.
+            info = payload.get("info") or {}
+            total = (info.get("total_token_usage") or {}).get("total_tokens") if isinstance(info, dict) else None
+            if total:
+                found += _event("codex:%s:%s" % (state.get("session"), total), line, info.get("last_token_usage"), state)
+        return found + _readings(payload, line)  # last, so that a reading nobody can store costs no answer
     return []
+
+
+def _readings(payload, line):
+    limits = payload.get("rate_limits")
+    ts = seconds(line.get("timestamp"))
+    if not isinstance(limits, dict) or limits.get("limit_id") not in (None, "codex") or ts is None:
+        return []
+    found = []
+    for part in (limits.get("primary"), limits.get("secondary")):
+        if isinstance(part, dict) and part.get("window_minutes") == 10080 and _is_number(part.get("resets_at")) and part["resets_at"] and _is_number(part.get("used_percent")):
+            found.append(base.reading("week", part["resets_at"], part["used_percent"], ts))
+    return found
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 def _event(key, line, usage, state):

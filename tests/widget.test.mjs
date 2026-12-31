@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 process.env.TZ = "America/Chicago";
 const html = readFileSync(new URL("../app/widget.html", import.meta.url), "utf8");
 const logic = html.match(/<script id="logic">([\s\S]*?)<\/script>/)[1];
-const { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed } =
-  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed }")();
+const { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed, span, ready, spanName, stepsTo, oldest, lastDays, daySays } =
+  new Function(logic + "; const current = () => prefs; return { tanks, duration, modelName, sessionLink, view, news, letters, pages, lifeStep, notes, clock, bars, together, setPrefs, current, amount, lies, total, receipt, barcode, setAccounts, short, pace, until, detail, closing, lastClosed, span, ready, spanName, stepsTo, oldest, lastDays, daySays }")();
 
 // The accounts come from the file. These are the made-up ones of the tests.
 const SIX = JSON.parse(readFileSync(new URL("accounts.json", import.meta.url), "utf8")).accounts;
@@ -47,6 +47,7 @@ const tests = {
     assert.equal(duration(null, NOW), "");
   },
   "model names"() {
+    assert.deepEqual(["claude-sonnet-5", "claude-sonnet-5-20260301"].map(modelName), ["Sonnet 5", "Sonnet 5"]);
     assert.deepEqual(["claude-opus-5-6", "claude-fable-5-2", "claude-haiku-5-5-20261001", "gpt-x", null].map(modelName),
                      ["Opus 5.6", "Fable 5.2", "Haiku 5.5", "gpt-x", ""]);
   },
@@ -170,18 +171,73 @@ const tests = {
       last_week: { from: monday, to: monday + 7 * 86400, accounts: { codex: one(100, 2, [0, 100, 0, 0, 0, 0, 0], { "gpt-x": 100 }),
         "claude-ultra": one(300, 3, [0, 0, 300, 0, 0, 0, 0], { "claude-opus-5-6": 200, "claude-opus-5-6-20261001": 100 }), "claude-work": one(9000, 9, [9000, 0, 0, 0, 0, 0, 0], { hidden: 9000 }) } },
       yesterday: { from: at("2026-12-29T00:00:00-06:00"), to: at("2026-12-30T00:00:00-06:00"), accounts: {} } } };
-    const r = receipt(data, "last_week");
+    const { last_week, yesterday } = data.recaps;
+    const r = receipt(last_week, "week", "Last week");
     assert.deepEqual([r.title, r.dates, r.written, r.sessions, r.cost, r.busiest, r.active, r.day], ["Last week", "12/21/26 to 12/27/26", 400, 5, 4, "Wednesday", 2, false]);
     assert.deepEqual(r.lines, [{ id: "claude-ultra", count: 3, name: "Claude Ultra", written: 300 }, { id: "codex", count: 2, name: "Codex", written: 100 }]);
     assert.deepEqual(r.models, [{ name: "Opus 5.6", share: 75 }, { name: "gpt-x", share: 25 }]);
     assert.ok(!/secret|hidden|Work|9000/.test(JSON.stringify(r)), "nothing of work, and no project name");
-    assert.equal(receipt(data, "last_week", "codex").written, 100);
-    const own = receipt(data, "last_week", "claude-work");  // a click on its bar does not get it printed either
-    assert.deepEqual([own.written, own.lines, own.off, receipt(data, "last_week", "codex").off], [0, [], true, false]);
-    assert.deepEqual([receipt(data, "yesterday").written, receipt(data, "yesterday").dates, receipt(data, "yesterday").busiest], [0, "Tuesday 12/29/26", ""]);
-    assert.deepEqual([receipt(data, "month"), receipt({}, "today"), receipt(null, "today")], [null, null, null]);
+    assert.equal(receipt(last_week, "week", "Last week", "codex").written, 100);
+    const own = receipt(last_week, "week", "Last week", "claude-work");  // a click on its bar does not get it printed either
+    assert.deepEqual([own.written, own.lines, own.off, receipt(last_week, "week", "Last week", "codex").off], [0, [], true, false]);
+    assert.deepEqual([receipt(yesterday, "day", "Yesterday").written, receipt(yesterday, "day", "Yesterday").dates, receipt(yesterday, "day", "Yesterday").busiest], [0, "Tuesday 12/29/26", ""]);
+    assert.equal(receipt(null, "month", "This month"), null);
     setPrefs('{"accounts":{"claude-work":{"receipt":true},"claude-ultra":{"show":false}}}');
-    assert.equal(receipt(data, "last_week").written, 9100);
+    assert.equal(receipt(last_week, "week", "Last week").written, 9100);
+    setPrefs(null);
+  },
+  "a receipt of any time: its name, its edges and what is already there"() {
+    const now = at("2026-12-30T14:30:00-06:00"), edge = (kind, back) => { const s = span(kind, back, now); return [s.from, s.to, s.day]; };
+    assert.deepEqual(edge("day", 0), [at("2026-12-30T00:00:00-06:00"), now, "2026-12-30"]);
+    assert.deepEqual(edge("day", 59), [at("2026-11-01T00:00:00-05:00"), at("2026-11-02T00:00:00-06:00"), "2026-11-01"]);  // the clocks change on it
+    assert.deepEqual(edge("week", 1), [at("2026-12-21T00:00:00-06:00"), at("2026-12-28T00:00:00-06:00"), "2026-12-21"]);
+    assert.deepEqual(edge("month", 12), [at("2025-12-01T00:00:00-06:00"), at("2026-01-01T00:00:00-06:00"), "2025-12-01"]);
+    assert.deepEqual(edge("year", 0), [at("2026-01-01T00:00:00-06:00"), now, "2026-01-01"]);
+    assert.equal(span("week", 0, at("2026-12-27T23:00:00-06:00")).day, "2026-12-21");  // a Sunday still belongs to its week
+    assert.equal(span("month", 1, at("2026-12-31T12:00:00-06:00")).day, "2026-11-01");  // November has no 31st
+    assert.deepEqual([["day", 0], ["day", 1], ["day", 2], ["week", 0], ["week", 1], ["week", 3], ["month", 0], ["month", 1], ["year", 0], ["year", 1]].map(([kind, back]) => spanName(kind, back, now)),
+                     ["Today", "Yesterday", "Monday", "This week", "Last week", "3 weeks ago", "This month", "November", "This year", "2025"]);
+    // From a bar of the chart to the receipt behind it, and back out again.
+    for (const [kind, backs] of [["day", [0, 1, 59, 200]], ["week", [0, 1, 9, 30]], ["month", [0, 1, 12]], ["year", [0, 2]]]) for (const back of backs) assert.equal(stepsTo(kind, span(kind, back, now).from, now), back, kind + back);
+    assert.equal(stepsTo("month", span("day", 59, now).from, now), 1);
+    // The file already holds five of them. One that was made before midnight is not today's any more.
+    const data = { recaps: { today: { from: at("2026-12-30T00:00:00-06:00") }, last_week: { from: at("2026-12-21T00:00:00-06:00") }, month: { from: at("2026-12-01T00:00:00-06:00") } } };
+    assert.deepEqual([["day", 0], ["week", 1], ["month", 0]].map(([kind, back]) => ready(data, kind, back, now)), Object.values(data.recaps));
+    assert.deepEqual([ready(data, "day", 0, now + 86400), ready(data, "day", 1, now), ready(data, "month", 1, now), ready(data, "year", 0, now), ready(null, "day", 0, now)], [null, null, null, null, null]);
+  },
+  "a receipt says from when it counts, and never whose first day that was"() {
+    const now = at("2026-12-30T14:30:00-06:00"), own = { written: 5, tokens: 5, api_cost_usd: 0, unpriced_tokens: 0, sessions: 1, models: {}, projects: {}, bars: [0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3] };
+    const since = { codex: at("2026-09-03T09:00:00-05:00"), "claude-ultra": at("2026-11-08T09:00:00-06:00"), "claude-work": at("2026-02-01T09:00:00-06:00") }, data = { history: { since } };
+    assert.deepEqual([oldest(data), oldest(data, "claude-ultra"), oldest(data, "claude-work")], [since.codex, since["claude-ultra"], null]);  // not even the day of work
+    const year = { ...span("year", 0, now), accounts: { codex: own } }, r = receipt(year, "year", "This year", null, oldest(data));
+    assert.deepEqual([r.dates, r.busiest, r.active, r.next], ["09/03/26 to 12/30/26", "December", 2, ""]);
+    assert.equal(receipt(year, "year", "This year").dates, "01/01/26 to 12/30/26");
+    assert.equal(receipt({ ...span("month", 0, now), accounts: { codex: own } }, "month", "This month", null, oldest(data)).dates, "12/01/26 to 12/30/26");
+    const before = receipt({ ...span("month", 4, now), accounts: {} }, "month", "August", null, oldest(data));
+    assert.deepEqual([before.dates, before.next], ["08/01/26 to 08/31/26", "Counted since 09/03/26"]);
+    assert.deepEqual([oldest({}), oldest(null)], [null, null]);
+    assert.equal(receipt({ ...span("day", 3, now), accounts: {} }, "day", "Sunday").dates, "12/27/26");  // the day is its title
+  },
+  "pointing at the graph: the last 30 days, and who wrote how much on one of them"() {
+    const now = at("2026-12-30T14:30:00-06:00"), day = (output, tokens = output * 200, cost = 1, unpriced = 0) => ({ output, tokens, api_cost_usd: cost, unpriced_tokens: unpriced, messages: 1 });
+    const of = days => ({ usage: { "30d": { days } } });
+    const data = { accounts: { "claude-ultra": of({ "2026-11-30": day(9e9), "2026-12-01": day(5), "2026-12-23": day(48405326, 12728220905, 4999.8), "2026-12-30": day(40) }), codex: of({ "2026-12-23": day(34549, 6804729, 7.5) }),
+      muse: of({ "2026-12-23": day(865880, 209621097, 0, 5) }), "claude-work": of({ "2026-12-23": day(777) }), "claude-pro": { usage: { "30d": null } } } };
+    assert.equal(lastDays(data, now)[22].who[3].name, "Work");  // the home screen shows whoever is shown there
+    setPrefs('{"accounts":{"claude-work":{"show":false}}}');
+    const days = lastDays(data, now), busy = days[22];
+    assert.deepEqual([days.length, days[0].at, days[29].at, days[0].written, days[29].written], [30, at("2026-12-01T00:00:00-06:00"), at("2026-12-30T00:00:00-06:00"), 5, 40]);  // the day before is only half in the file
+    assert.deepEqual([busy.at, busy.back, busy.written, Math.round(busy.cost), busy.more, busy.who.map(a => a.id)], [at("2026-12-23T00:00:00-06:00"), 7, 49305755, 5007, true, ["claude-ultra", "muse", "codex"]]);
+    assert.ok(!/ork|777/.test(JSON.stringify(days)), "nothing of an account that is not shown");
+    assert.deepEqual(daySays(busy, null, true), { head: ["Wed 12/23/26", "49.3M tokens"], lines: [["Ultra", "48.4M", "claude-ultra"], ["Muse", "866K", "muse"], ["Codex", "35K", "codex"], ["At API prices", "$5,007.30+", null]] });
+    assert.deepEqual(daySays(busy, null, false).lines.length, 3);
+    const own = lastDays(data, now, "claude-ultra")[22];
+    assert.deepEqual(daySays(own, "claude-ultra", true), { head: ["Wed 12/23/26", "48.4M tokens"], lines: [["Read and written", "12.7B", null], ["At API prices", "$4,999.80", null]] });
+    assert.deepEqual([daySays(days[29], null, false).head[0], daySays(days[28], null, true)], ["Today", { head: ["Yesterday", "Nothing"], lines: [] }]);
+    // The clocks change on a day of 25 hours, and each day is there once.
+    const autumn = lastDays({ accounts: {} }, at("2026-11-10T12:00:00-06:00")).map(d => new Date(d.at * 1000).toDateString());
+    assert.equal(new Set(autumn).size, 30);
+    assert.equal(lastDays(null, now).length, 30);
     setPrefs(null);
   },
   "a closed tab: what was left when a week ended, and nothing of work"() {
@@ -220,14 +276,14 @@ const tests = {
   },
   "a receipt can count everything that was read and written"() {
     const own = { written: 100, tokens: 40000, api_cost_usd: 1, sessions: 2, models: { a: 90, b: 10 }, bars: [0, 100], models_all: { a: 10000, b: 30000 }, bars_all: [39000, 1000], projects: {} };
-    const data = { recaps: { last_week: { from: NOW, to: NOW + 7 * 86400, accounts: { codex: own } } } };
+    const last = { from: NOW, to: NOW + 7 * 86400, accounts: { codex: own } };
     setPrefs('{"slip":{"count":"all"}}');
-    const r = receipt(data, "last_week");
+    const r = receipt(last, "week", "Last week");
     assert.deepEqual([r.written, r.lines[0].written, r.models, r.bars, r.all], [40000, 40000, [{ name: "b", share: 75 }, { name: "a", share: 25 }], [39000, 1000], true]);
     delete own.models_all; delete own.bars_all;  // a file from before
-    assert.deepEqual([receipt(data, "last_week").bars, receipt(data, "last_week").models[0]], [[0, 100], { name: "a", share: 90 }]);
+    assert.deepEqual([receipt(last, "week", "Last week").bars, receipt(last, "week", "Last week").models[0]], [[0, 100], { name: "a", share: 90 }]);
     setPrefs(null);
-    assert.deepEqual([receipt(data, "last_week").written, receipt(data, "last_week").all], [100, false]);
+    assert.deepEqual([receipt(last, "week", "Last week").written, receipt(last, "week", "Last week").all], [100, false]);
   },
   "long numbers, short"() {
     assert.deepEqual([0, 7, 999, 1000, 20970, 999400, 999600, 6474791, 159768520, 40776354396, 2e12].map(n => short(n)),
